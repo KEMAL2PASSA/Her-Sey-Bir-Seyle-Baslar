@@ -9,6 +9,7 @@
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./styles.css">
   <script>document.documentElement.classList.add('js');</script>
+  <script src="./sentences.js" defer></script>
   <script src="./script.js" defer></script>
 </head>
 <body>
@@ -40,12 +41,13 @@
     <a class="rail__item" href="#kural-1" aria-label="Kural 1, her şey"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Kural 1 · her şey</span></a>
     <a class="rail__item" href="#kural-2" aria-label="Kural 2, bir şey"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Kural 2 · bir şey</span></a>
     <a class="rail__item" href="#kural-3" aria-label="Kural 3, göz ardı etmek"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Kural 3 · göz ardı etmek</span></a>
+    <a class="rail__item" href="#yanlis-cumle" aria-label="Oyun, Yanlış cümleyi düzelt"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Oyun · Yanlış cümleyi düzelt</span></a>
     <a class="rail__item" href="#sahne-3" aria-label="Sahne 3, Düzeltme"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Sahne 3 · Düzeltme</span></a>
     <a class="rail__item" href="#son-soz" aria-label="Son söz"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Son söz</span></a>
     <a class="rail__item" href="#kaynakca" aria-label="Kaynakça"><span class="rail__dot" aria-hidden="true"></span><span class="rail__label" aria-hidden="true">Kaynakça</span></a>
   </nav>
 
-  <div class="section-count" aria-hidden="true"><span class="section-count__current" id="current-num">01</span><span>/ 09</span></div>
+  <div class="section-count" aria-hidden="true"><span class="section-count__current" id="current-num">01</span><span>/ 10</span></div>
   <div class="edge-caption" aria-hidden="true">SOSYAL MEDYADA TÜRKÇE · ÖnderSeven</div>
 
   <div class="backdrop" aria-hidden="true">
@@ -306,9 +308,30 @@
       </div>
     </section>
 
-    <!-- 07 · Sahne 3 -->
-    <section class="section section--scene" id="sahne-3" aria-labelledby="sahne-3-baslik">
+    <!-- 07 · Yanlış cümleyi düzelt -->
+    <section class="section section--fixgame" id="yanlis-cumle" aria-labelledby="yanlis-cumle-baslik">
       <span class="section__num" aria-hidden="true">07</span>
+      <p class="kicker reveal">OYUN · YANLIŞ CÜMLEYİ DÜZELT</p>
+      <h2 class="section__title reveal" id="yanlis-cumle-baslik" style="--d: 70ms">Yüz cümle, <span class="accent">tek doğru.</span></h2>
+
+      <div class="fixgame reveal" style="--d: 140ms">
+        <div class="fixgame__head">
+          <div>
+            <p class="task__label">YANLIŞ CÜMLEYİ DÜZELT</p>
+            <p class="fixgame__meta"><span id="fg-progress">0 / 100</span><span aria-hidden="true">·</span><span>her doğru +2 puan</span><span aria-hidden="true">·</span><span>her 5 cümlede bir ara oyun</span></p>
+          </div>
+          <span class="task__pts">+2<span class="sr-only"> puan</span></span>
+        </div>
+        <div class="fixgame__progress" aria-hidden="true"><span id="fg-bar"></span></div>
+        <div class="fixgame__stage" id="fg-stage"></div>
+      </div>
+
+      <p class="section__note reveal" style="--d: 210ms">Cümleler karışık gelir. <em>Her cümle bir kez.</em></p>
+    </section>
+
+    <!-- 08 · Sahne 3 -->
+    <section class="section section--scene" id="sahne-3" aria-labelledby="sahne-3-baslik">
+      <span class="section__num" aria-hidden="true">08</span>
       <p class="kicker reveal">SAHNE 3 · DÜZELTME</p>
       <h2 class="section__title reveal" id="sahne-3-baslik" style="--d: 70ms">Silmedi. <span class="accent">Düzeltti.</span></h2>
 
@@ -354,9 +377,9 @@
       <p class="section__note reveal" style="--d: 280ms">Doğrusunu öğrenmek, <em>düzeltmekle başlar.</em></p>
     </section>
 
-    <!-- 08 · Son söz -->
+    <!-- 09 · Son söz -->
     <section class="section section--finale" id="son-soz" aria-labelledby="son-soz-baslik">
-      <span class="section__num" aria-hidden="true">08</span>
+      <span class="section__num" aria-hidden="true">09</span>
       <p class="kicker reveal">SON SÖZ</p>
       <h2 class="section__title reveal" id="son-soz-baslik" style="--d: 70ms">Dil, kâğıtta değil, <em>ekranda da</em> yaşar.</h2>
 
@@ -375,16 +398,16 @@
           <p class="task__label">GÖREV RAPORU</p>
           <div class="score-card__stars" aria-hidden="true"><span>★</span><span>★</span><span>★</span></div>
         </div>
-        <p class="score-card__value"><strong id="final-score">0</strong><span>/ 70 puan</span></p>
-        <div class="score-meter" id="score-meter" role="progressbar" aria-label="Toplam puan" aria-valuemin="0" aria-valuemax="70" aria-valuenow="0"><span id="final-bar"></span></div>
+        <p class="score-card__value"><strong id="final-score">0</strong><span>/ 365 puan</span></p>
+        <div class="score-meter" id="score-meter" role="progressbar" aria-label="Toplam puan" aria-valuemin="0" aria-valuemax="365" aria-valuenow="0"><span id="final-bar"></span></div>
         <p class="score-card__msg" id="final-msg">Görevler seni bekliyor. Kaydır, dokun, puan topla.</p>
         <button type="button" class="btn-reset" id="reset-game"><span class="btn-reset__icon" aria-hidden="true">↻</span>Baştan oyna</button>
       </div>
     </section>
 
-    <!-- 09 · Kaynakça -->
+    <!-- 10 · Kaynakça -->
     <section class="section section--sources" id="kaynakca" aria-labelledby="kaynakca-baslik">
-      <span class="section__num" aria-hidden="true">09</span>
+      <span class="section__num" aria-hidden="true">10</span>
       <p class="kicker reveal">KAYNAKÇA</p>
       <h2 class="section__title reveal" id="kaynakca-baslik" style="--d: 70ms">Yararlanılan kaynaklar</h2>
 

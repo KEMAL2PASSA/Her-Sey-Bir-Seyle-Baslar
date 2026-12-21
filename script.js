@@ -2,9 +2,12 @@
 (() => {
   'use strict';
 
-  const MAX_SCORE = 70;
+  const MAX_SCORE = 365;
   const TASK_ORDER = ['sahne1', 'sahne2', 'kural1', 'kural2', 'kural3', 'sahne3'];
-  const STAR_THRESHOLDS = [20, 45, 70];
+  const STAR_THRESHOLDS = [140, 260, 365];
+  const SENTENCE_POINTS = 2;
+  const MINI_POINTS = 5;
+  const MINI_EVERY = 5;
 
   const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
   const reduceMotion = () => motionQuery.matches;
@@ -45,9 +48,9 @@
   /* ---------- Score and progress UI ---------- */
 
   function scoreMessage(score) {
-    if (score >= MAX_SCORE) return 'Kusursuz! Üç kuralı da yakaladın.';
-    if (score >= 40) return 'Çok iyi! Eksik görevleri tamamlayıp 70 puana ulaş.';
-    if (score >= 15) return 'İyi gidiyorsun. Birkaç görev daha seni bekliyor.';
+    if (score >= MAX_SCORE) return 'Kusursuz! Üç kuralı da yakaladın, tüm cümleleri düzelttin.';
+    if (score >= 240) return `Çok iyi! Eksik görevleri tamamlayıp ${MAX_SCORE} puana ulaş.`;
+    if (score >= 60) return 'İyi gidiyorsun. Birkaç görev daha seni bekliyor.';
     return 'Görevler seni bekliyor. Kaydır, dokun, puan topla.';
   }
 
@@ -227,6 +230,467 @@
     }
   }
 
+  /* ---------- Yanlış cümleyi düzelt oyunu ---------- */
+
+  const fixSection = $('#yanlis-cumle');
+  const fixStage = $('#fg-stage');
+  const fixProgressEl = $('#fg-progress');
+  const fixBarEl = $('#fg-bar');
+  const sentencePool = Array.isArray(window.SENTENCES) ? window.SENTENCES.slice() : [];
+
+  const fix = {
+    deck: [],
+    pos: 0,
+    answered: 0,
+    seen: [],
+    miniSolved: 0,
+    miniOrder: ['hizli-sec', 'hatayi-yakala', 'bosluk-doldur'],
+    miniIndex: 0,
+  };
+
+  function normalizeAnswer(text) {
+    return String(text || '')
+      .toLocaleLowerCase('tr')
+      .replace(/[\p{P}\p{S}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function shuffle(list) {
+    const arr = list.slice();
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+  }
+
+  function esc(text) {
+    return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  }
+
+  function wordsOf(sentence) {
+    return String(sentence).trim().split(/\s+/);
+  }
+
+  function singleDiff(sentence) {
+    const wrongWords = wordsOf(sentence.wrong);
+    const correctWords = wordsOf(sentence.correct);
+    if (wrongWords.length !== correctWords.length) return null;
+    const diffs = [];
+    for (let i = 0; i < wrongWords.length; i += 1) {
+      if (normalizeAnswer(wrongWords[i]) !== normalizeAnswer(correctWords[i])) diffs.push(i);
+    }
+    if (diffs.length !== 1) return null;
+    return { index: diffs[0], wrongWords, correctWords };
+  }
+
+  function updateFixProgress() {
+    const total = sentencePool.length || 100;
+    if (fixProgressEl) fixProgressEl.textContent = `${fix.answered} / ${total}`;
+    if (fixBarEl) fixBarEl.style.width = `${total ? (fix.answered / total) * 100 : 0}%`;
+  }
+
+  function resetSentenceGame() {
+    fix.deck = shuffle(sentencePool);
+    fix.pos = 0;
+    fix.answered = 0;
+    fix.seen = [];
+    fix.miniSolved = 0;
+    fix.miniIndex = 0;
+    updateFixProgress();
+    if (fixStage) renderSentence();
+  }
+
+  function renderSentence(focusInput) {
+    if (!fixStage) return;
+    if (!sentencePool.length || !fix.deck.length) {
+      fixStage.innerHTML = '<p class="fg-msg">Cümle havuzu yüklenemedi.</p>';
+      return;
+    }
+    if (fix.pos >= fix.deck.length) {
+      renderFinish();
+      return;
+    }
+
+    fixStage.dataset.state = 'play';
+    delete fixStage.dataset.solved;
+
+    const item = fix.deck[fix.pos];
+    fixStage.innerHTML = `
+      <div class="fg-card fg-card--play">
+        <p class="fg-label"><span>CÜMLE <strong>${fix.pos + 1}</strong> / ${fix.deck.length}</span></p>
+        <p class="fg-wrong"><span class="sr-only">Yanlış cümle: </span>${esc(item.wrong)}</p>
+        <form class="fg-form" id="fg-form" novalidate>
+          <label class="fg-label" for="fg-input">DOĞRUSUNU YAZ</label>
+          <input class="fg-input" id="fg-input" name="answer" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Doğru cümleyi yaz...">
+          <div class="fg-actions">
+            <button type="submit" class="fg-btn fg-btn--primary" id="fg-check">Kontrol et</button>
+            <button type="button" class="fg-btn" id="fg-reveal">Doğrusunu göster</button>
+          </div>
+        </form>
+        <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Büyük küçük harf, boşluk ve noktalama farkı hoş görülür.</p>
+        <div class="fg-answer" hidden></div>
+        <div class="fg-next" hidden></div>
+      </div>
+    `;
+
+    const form = $('#fg-form', fixStage);
+    const input = $('#fg-input', fixStage);
+    const revealBtn = $('#fg-reveal', fixStage);
+
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        checkSentence(item);
+      });
+    }
+    if (revealBtn) revealBtn.addEventListener('click', () => revealSentence(item));
+    if (focusInput && input) input.focus({ preventScroll: true });
+  }
+
+  function checkSentence(item) {
+    if (!fixStage || fixStage.dataset.state !== 'play') return;
+    const input = $('#fg-input', fixStage);
+    const feedback = $('.fg-feedback', fixStage);
+    if (!input) return;
+
+    if (!input.value.trim()) {
+      setFeedback(feedback, 'Önce doğru cümleyi yaz.', 'no');
+      shake(input);
+      return;
+    }
+
+    if (normalizeAnswer(input.value) === normalizeAnswer(item.correct)) {
+      input.classList.add('is-correct');
+      finishSentence(item, true);
+    } else {
+      setFeedback(feedback, 'Tam değil. Tekrar dene ya da “Doğrusunu göster”e bas.', 'no');
+      shake(input);
+      input.select();
+    }
+  }
+
+  function finishSentence(item, solved) {
+    if (!fixStage) return;
+    fixStage.dataset.state = 'answered';
+
+    const input = $('#fg-input', fixStage);
+    const checkBtn = $('#fg-check', fixStage);
+    const revealBtn = $('#fg-reveal', fixStage);
+    const feedback = $('.fg-feedback', fixStage);
+    const answerBox = $('.fg-answer', fixStage);
+    const nextBox = $('.fg-next', fixStage);
+
+    if (input) input.disabled = true;
+    if (checkBtn) checkBtn.disabled = true;
+    if (revealBtn) revealBtn.disabled = true;
+
+    fix.answered = Math.min(fix.deck.length, fix.answered + 1);
+    fix.seen.push(item);
+    updateFixProgress();
+
+    if (solved) {
+      setFeedback(feedback, `Doğru! +${SENTENCE_POINTS} puan.`, 'ok');
+      addPoints(SENTENCE_POINTS, null, false);
+    } else {
+      if (input) input.value = item.correct;
+      setFeedback(feedback, 'Doğrusu aşağıda. Bu cümle puan getirmez.', 'info');
+    }
+
+    if (answerBox) {
+      answerBox.hidden = false;
+      answerBox.innerHTML = `
+        <p class="fg-answer__row"><span class="fg-answer__tag">Doğrusu</span><strong>${esc(item.correct)}</strong></p>
+        <p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>
+      `;
+    }
+
+    if (nextBox) {
+      nextBox.hidden = false;
+      const isMiniNext = fix.answered < fix.deck.length && fix.answered % MINI_EVERY === 0;
+      nextBox.innerHTML = `<button type="button" class="fg-btn fg-btn--primary" id="fg-next-btn">${isMiniNext ? 'Mini oyunu aç' : 'Sonraki cümle'} <span aria-hidden="true">→</span></button>`;
+      const nextBtn = $('#fg-next-btn', nextBox);
+      if (nextBtn) nextBtn.addEventListener('click', () => nextStep());
+    }
+  }
+
+  function revealSentence(item) {
+    if (!fixStage || fixStage.dataset.state !== 'play') return;
+    finishSentence(item, false);
+  }
+
+  function nextStep() {
+    if (fix.pos + 1 >= fix.deck.length) {
+      fix.pos = fix.deck.length;
+      renderFinish();
+      return;
+    }
+    fix.pos += 1;
+    if (fix.answered > 0 && fix.answered % MINI_EVERY === 0) {
+      renderMini();
+    } else {
+      renderSentence(true);
+    }
+  }
+
+  function miniHeader(type) {
+    const titles = {
+      'hizli-sec': 'HIZLI SEÇ',
+      'hatayi-yakala': 'HATAYI YAKALA',
+      'bosluk-doldur': 'BOŞLUĞU DOLDUR',
+    };
+    return `<p class="fg-label fg-label--mini"><span>ARA OYUN · ${titles[type]}</span><span class="fg-pts">+${MINI_POINTS} puan</span></p>`;
+  }
+
+  function pickEligible(recent) {
+    const recentEligible = recent.filter((item) => singleDiff(item));
+    if (recentEligible.length) return shuffle(recentEligible)[0];
+    const seenEligible = fix.seen.filter((item) => singleDiff(item));
+    if (seenEligible.length) return shuffle(seenEligible)[0];
+    return null;
+  }
+
+  function finishMini(stage, item) {
+    fix.miniSolved += 1;
+    const feedback = $('.fg-feedback', stage);
+    const answerBox = $('.fg-answer', stage);
+    const nextBox = $('.fg-next', stage);
+
+    setFeedback(feedback, `Ara oyun tamam! +${MINI_POINTS} puan.`, 'ok');
+    addPoints(MINI_POINTS, null, false);
+
+    if (answerBox) {
+      answerBox.hidden = false;
+      answerBox.innerHTML = `<p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>`;
+    }
+    if (nextBox) {
+      nextBox.hidden = false;
+      nextBox.innerHTML = '<button type="button" class="fg-btn fg-btn--primary" id="fg-mini-next">Devam et <span aria-hidden="true">→</span></button>';
+      const btn = $('#fg-mini-next', nextBox);
+      if (btn) btn.addEventListener('click', () => renderSentence(true));
+    }
+  }
+
+  function buildQuickPick(recent) {
+    if (!recent.length) return null;
+    const item = shuffle(recent)[0];
+    const options = shuffle([
+      { text: item.correct, ok: true },
+      { text: item.wrong, ok: false },
+    ]);
+    return {
+      mount(stage) {
+        stage.dataset.state = 'mini';
+        stage.dataset.solved = '0';
+        stage.innerHTML = `
+          <div class="fg-card fg-card--mini">
+            ${miniHeader('hizli-sec')}
+            <p class="fg-prompt">Doğru yazımı hızlıca seç.</p>
+            <div class="fg-options" role="group" aria-label="Doğru yazımı seç">
+              ${options.map((opt) => `<button type="button" class="fg-option" data-ok="${opt.ok ? '1' : '0'}">${esc(opt.text)}</button>`).join('')}
+            </div>
+            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">İki cümleden biri doğru.</p>
+            <div class="fg-answer" hidden></div>
+            <div class="fg-next" hidden></div>
+          </div>
+        `;
+        const feedback = $('.fg-feedback', stage);
+        $$('.fg-option', stage).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (stage.dataset.solved === '1') return;
+            if (btn.dataset.ok === '1') {
+              stage.dataset.solved = '1';
+              btn.classList.add('is-correct');
+              $$('.fg-option', stage).forEach((other) => {
+                other.disabled = true;
+                if (other !== btn) other.classList.add('is-muted');
+              });
+              finishMini(stage, item);
+            } else {
+              btn.classList.add('is-wrong');
+              btn.disabled = true;
+              shake(btn);
+              setFeedback(feedback, 'Bu yanlış yazım. Diğerini dene.', 'no');
+            }
+          });
+        });
+      },
+    };
+  }
+
+  function buildCatchError(recent) {
+    const item = pickEligible(recent);
+    if (!item) return null;
+    const diff = singleDiff(item);
+    return {
+      mount(stage) {
+        stage.dataset.state = 'mini';
+        stage.dataset.solved = '0';
+        stage.innerHTML = `
+          <div class="fg-card fg-card--mini">
+            ${miniHeader('hatayi-yakala')}
+            <p class="fg-prompt">Yanlış yazılan kelimeye dokun.</p>
+            <p class="fg-sentence">${diff.wrongWords.map((word, index) => `<button type="button" class="fg-word" data-index="${index}">${esc(word)}</button>`).join(' ')}</p>
+            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Cümlede tek bir kelime yanlış.</p>
+            <div class="fg-answer" hidden></div>
+            <div class="fg-next" hidden></div>
+          </div>
+        `;
+        const feedback = $('.fg-feedback', stage);
+        $$('.fg-word', stage).forEach((btn) => {
+          btn.addEventListener('click', () => {
+            if (stage.dataset.solved === '1') return;
+            if (Number(btn.dataset.index) === diff.index) {
+              stage.dataset.solved = '1';
+              btn.classList.add('is-hit');
+              $$('.fg-word', stage).forEach((other) => { other.disabled = true; });
+              finishMini(stage, item);
+            } else {
+              btn.classList.add('is-wrong');
+              btn.disabled = true;
+              shake(btn);
+              setFeedback(feedback, 'Bu kelime doğru. Yanlış olanı ara.', 'no');
+            }
+          });
+        });
+      },
+    };
+  }
+
+  function buildFillBlank(recent) {
+    const item = pickEligible(recent);
+    if (!item) return null;
+    const diff = singleDiff(item);
+    const target = diff.correctWords[diff.index];
+    const displayWords = diff.correctWords.map((word, index) => (index === diff.index ? '_____' : esc(word)));
+    return {
+      mount(stage) {
+        stage.dataset.state = 'mini';
+        stage.dataset.solved = '0';
+        stage.innerHTML = `
+          <div class="fg-card fg-card--mini">
+            ${miniHeader('bosluk-doldur')}
+            <p class="fg-prompt">Boşluğa doğru kelimeyi yaz.</p>
+            <p class="fg-sentence fg-sentence--blank">${displayWords.join(' ')}</p>
+            <p class="fg-hint">Yanlış hâli: <span>${esc(item.wrong)}</span></p>
+            <form class="fg-form" id="fg-mini-form" novalidate>
+              <label class="sr-only" for="fg-mini-input">Boşluğa gelecek kelime</label>
+              <input class="fg-input" id="fg-mini-input" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" placeholder="Kelimeyi yaz...">
+              <div class="fg-actions">
+                <button type="submit" class="fg-btn fg-btn--primary">Kontrol et</button>
+                <button type="button" class="fg-btn" data-action="reveal">Göster</button>
+              </div>
+            </form>
+            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Büyük küçük harf ve noktalama farkı hoş görülür.</p>
+            <div class="fg-answer" hidden></div>
+            <div class="fg-next" hidden></div>
+          </div>
+        `;
+        const form = $('#fg-mini-form', stage);
+        const input = $('#fg-mini-input', stage);
+        const feedback = $('.fg-feedback', stage);
+        const revealBtn = $('[data-action="reveal"]', stage);
+
+        const reveal = () => {
+          if (stage.dataset.solved === '1') return;
+          stage.dataset.solved = '1';
+          if (input) {
+            input.value = target;
+            input.disabled = true;
+          }
+          $$('.fg-btn', stage).forEach((btn) => { btn.disabled = true; });
+          setFeedback(feedback, 'Boşluğun doğrusu yukarıda. Bu ara oyun puan getirmez.', 'info');
+          const answerBox = $('.fg-answer', stage);
+          if (answerBox) {
+            answerBox.hidden = false;
+            answerBox.innerHTML = `<p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>`;
+          }
+          const nextBox = $('.fg-next', stage);
+          if (nextBox) {
+            nextBox.hidden = false;
+            nextBox.innerHTML = '<button type="button" class="fg-btn fg-btn--primary" id="fg-mini-next">Devam et <span aria-hidden="true">→</span></button>';
+            const btn = $('#fg-mini-next', nextBox);
+            if (btn) btn.addEventListener('click', () => renderSentence(true));
+          }
+        };
+
+        if (form) {
+          form.addEventListener('submit', (event) => {
+            event.preventDefault();
+            if (stage.dataset.solved === '1' || !input) return;
+            if (!input.value.trim()) {
+              setFeedback(feedback, 'Önce kelimeyi yaz.', 'no');
+              shake(input);
+              return;
+            }
+            if (normalizeAnswer(input.value) === normalizeAnswer(target)) {
+              stage.dataset.solved = '1';
+              input.classList.add('is-correct');
+              input.disabled = true;
+              $$('.fg-btn', stage).forEach((btn) => { btn.disabled = true; });
+              finishMini(stage, item);
+            } else {
+              setFeedback(feedback, 'Tam değil. Tekrar dene ya da “Göster”e bas.', 'no');
+              shake(input);
+              input.select();
+            }
+          });
+        }
+        if (revealBtn) revealBtn.addEventListener('click', reveal);
+        if (input) input.focus({ preventScroll: true });
+      },
+    };
+  }
+
+  function renderMini() {
+    if (!fixStage) return;
+    const recent = fix.seen.slice(-MINI_EVERY);
+    const type = fix.miniOrder[fix.miniIndex % fix.miniOrder.length];
+    fix.miniIndex += 1;
+
+    let challenge = null;
+    if (type === 'hizli-sec') {
+      challenge = buildQuickPick(recent);
+    } else if (type === 'hatayi-yakala') {
+      challenge = buildCatchError(recent);
+    } else {
+      challenge = buildFillBlank(recent);
+    }
+    if (!challenge) challenge = buildQuickPick(recent);
+    if (!challenge) {
+      renderSentence(true);
+      return;
+    }
+    challenge.mount(fixStage);
+  }
+
+  function renderFinish() {
+    if (!fixStage) return;
+    fixStage.dataset.state = 'finished';
+    delete fixStage.dataset.solved;
+    fixStage.innerHTML = `
+      <div class="fg-card fg-card--finish">
+        <p class="fg-label fg-label--mini"><span>HAVUZ BİTTİ</span><span class="fg-pts">${fix.deck.length} cümle</span></p>
+        <p class="fg-prompt">Tüm cümleler geldi.</p>
+        <p class="fg-finish-text">${fix.miniSolved} ara oyun tamamladın. Havuzu yenileyince 100 cümle yeniden karıştırılır ve baştan gelir.</p>
+        <button type="button" class="fg-btn fg-btn--primary" id="fg-restart">Havuzu yenile ve baştan başla</button>
+      </div>
+    `;
+    const btn = $('#fg-restart', fixStage);
+    if (btn) {
+      btn.addEventListener('click', () => {
+        resetSentenceGame();
+        const input = $('#fg-input', fixStage);
+        if (input) input.focus({ preventScroll: true });
+      });
+    }
+  }
+
+  if (fixStage && fixSection && sentencePool.length) {
+    resetSentenceGame();
+  }
+
   document.addEventListener('click', (event) => {
     const target = event.target instanceof Element ? event.target.closest('button') : null;
     if (!target || target.disabled) return;
@@ -288,6 +752,8 @@
     }
 
     if (hudScoreWrap) hudScoreWrap.classList.remove('is-pulsing');
+
+    resetSentenceGame();
 
     updateHUD();
 

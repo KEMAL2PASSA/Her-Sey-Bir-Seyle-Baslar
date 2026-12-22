@@ -1,4 +1,5 @@
-/* Her Şey Bir Şeyle Başlar — ÖnderSeven · Duolingo tarzı ders yolu */
+/* Her Şey Bir Şeyle Başlar · Türkçe cümle düzeltme oyunu
+   Ders yolu, karışık etkinlik türleri, kayıt/giriş ve ortak lig. */
 (() => {
   'use strict';
 
@@ -14,7 +15,20 @@
     'hatayi-yakala': 'Hatayı Yakala',
     'bosluk-doldur': 'Boşluğu Doldur',
   };
+  const TYPES = ['yaz', 'diz', 'dogru-mu', 'hata-sec', 'bosluk', 'secenek'];
+  const TYPE_TITLES = {
+    yaz: 'Doğrusunu yaz',
+    diz: 'Kelimeleri diz',
+    'dogru-mu': 'Doğru mu?',
+    'hata-sec': 'Hatayı bul ve düzelt',
+    bosluk: 'Boşluğu doldur',
+    secenek: 'Doğru cümleyi seç',
+  };
   const STORE_KEY = 'hsbs-duolingo-v1';
+  const AUTH_KEY = 'hsbs-auth-v1';
+  const PROD_ORIGIN = 'https://her-sey-bir-seyle-baslar-57htd7.freebuff.site';
+  const API_BASE = /\.github\.io$/i.test(location.hostname) ? PROD_ORIGIN : '';
+  const TRAIL_PUNCT = /[.,!?;:…"]+$/u;
 
   const app = document.getElementById('app');
   const pool = Array.isArray(window.SENTENCES) ? window.SENTENCES.slice() : [];
@@ -47,8 +61,9 @@
 
   function normalizeAnswer(text) {
     return String(text || '')
+      .replace(/[’‘`´]/g, "'")
       .toLocaleLowerCase('tr')
-      .replace(/[\p{P}\p{S}]/gu, ' ')
+      .replace(/[.,!?;:…"“”()[\]]/g, ' ')
       .replace(/\s+/g, ' ')
       .trim();
   }
@@ -57,16 +72,141 @@
     return String(sentence).trim().split(/\s+/);
   }
 
-  function singleDiff(item) {
-    const wrongWords = wordsOf(item.wrong);
-    const correctWords = wordsOf(item.correct);
-    if (wrongWords.length !== correctWords.length) return null;
-    const diffs = [];
-    for (let i = 0; i < wrongWords.length; i += 1) {
-      if (normalizeAnswer(wrongWords[i]) !== normalizeAnswer(correctWords[i])) diffs.push(i);
+  const chunkCache = new Map();
+  function diffChunks(item) {
+    if (chunkCache.has(item.id)) return chunkCache.get(item.id);
+    const w = wordsOf(item.wrong);
+    const c = wordsOf(item.correct);
+    const n = w.length;
+    const m = c.length;
+    const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+    for (let i = n - 1; i >= 0; i -= 1) {
+      for (let j = m - 1; j >= 0; j -= 1) {
+        dp[i][j] = normalizeAnswer(w[i]) === normalizeAnswer(c[j])
+          ? dp[i + 1][j + 1] + 1
+          : Math.max(dp[i + 1][j], dp[i][j + 1]);
+      }
     }
-    if (diffs.length !== 1) return null;
-    return { index: diffs[0], wrongWords, correctWords };
+    const ops = [];
+    let i = 0;
+    let j = 0;
+    while (i < n && j < m) {
+      if (normalizeAnswer(w[i]) === normalizeAnswer(c[j])) {
+        ops.push(['=', i, j]);
+        i += 1;
+        j += 1;
+      } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+        ops.push(['-', i, j]);
+        i += 1;
+      } else {
+        ops.push(['+', i, j]);
+        j += 1;
+      }
+    }
+    while (i < n) {
+      ops.push(['-', i, j]);
+      i += 1;
+    }
+    while (j < m) {
+      ops.push(['+', i, j]);
+      j += 1;
+    }
+    const raw = [];
+    let cur = null;
+    for (const [t, wi, cj] of ops) {
+      if (t === '=') {
+        cur = null;
+        continue;
+      }
+      if (!cur) {
+        cur = { wi0: wi, wi1: wi, cj0: cj, cj1: cj };
+        raw.push(cur);
+      }
+      if (t === '-') cur.wi1 = wi + 1;
+      else cur.cj1 = cj + 1;
+    }
+    const chunks = raw.map((ch) => ({
+      wi0: ch.wi0,
+      wi1: ch.wi1,
+      cj0: ch.cj0,
+      cj1: ch.cj1,
+      wTokens: w.slice(ch.wi0, ch.wi1),
+      cTokens: c.slice(ch.cj0, ch.cj1),
+      wText: w.slice(ch.wi0, ch.wi1).join(' '),
+      cText: c.slice(ch.cj0, ch.cj1).join(' '),
+    }));
+    chunkCache.set(item.id, chunks);
+    return chunks;
+  }
+
+  function hasSingleChunk(item) {
+    return diffChunks(item).length === 1;
+  }
+
+  function eligibleTypes(item) {
+    return hasSingleChunk(item) ? TYPES : TYPES.filter((t) => t !== 'hata-sec' && t !== 'bosluk');
+  }
+
+  function splitTokens(sentence) {
+    const out = [];
+    for (const word of wordsOf(sentence)) {
+      const match = word.match(/^(.*?)([.,!?;:…"]+)$/u);
+      if (match && match[1]) {
+        out.push({ text: match[1], punct: false });
+        out.push({ text: match[2], punct: true });
+      } else {
+        out.push({ text: word, punct: false });
+      }
+    }
+    return out;
+  }
+
+  function sentenceVariants(item) {
+    const cw = wordsOf(item.correct);
+    const out = [];
+    const add = (words) => {
+      const text = words.join(' ');
+      if (text && text !== item.correct && text !== item.wrong && !out.includes(text)) out.push(text);
+    };
+    if (cw.length >= 2) {
+      const a = cw.slice();
+      [a[0], a[1]] = [a[1], a[0]];
+      add(a);
+    }
+    if (cw.length >= 2) {
+      const a = cw.slice();
+      a[0] = a[0] + a[1];
+      a.splice(1, 1);
+      add(a);
+    }
+    if (cw.length >= 3) {
+      const a = cw.slice();
+      const last = a.pop();
+      a.unshift(last);
+      add(a);
+    }
+    if (cw.length >= 3) {
+      const a = cw.slice();
+      a[a.length - 2] = a[a.length - 2] + a[a.length - 1];
+      a.pop();
+      add(a);
+    }
+    if (cw.length >= 2 && out.length < 3) {
+      const a = cw.slice();
+      a.pop();
+      add(a);
+    }
+    if (out.length < 3 && cw.length >= 2) {
+      const a = cw.slice();
+      [a[a.length - 1], a[a.length - 2]] = [a[a.length - 2], a[a.length - 1]];
+      add(a);
+    }
+    if (out.length < 3) {
+      const a = cw.slice();
+      a[0] = a[0].toLocaleLowerCase('tr');
+      add(a);
+    }
+    return out.slice(0, 3);
   }
 
   function dayStr(date = new Date()) {
@@ -101,8 +241,8 @@
         <circle cx="49" cy="45" r="4.2" fill="#0B2A20"/>
         <circle cx="32.5" cy="43.2" r="1.4" fill="#F2EFE6"/>
         <circle cx="50.5" cy="43.2" r="1.4" fill="#F2EFE6"/>
-        <circle cx="21" cy="54" r="3.4" fill="#E88F8F" opacity="0.55"/>
-        <circle cx="59" cy="54" r="3.4" fill="#E88F8F" opacity="0.55"/>
+        <circle cx="21" cy="54" r="3.4" fill="#E8B56A" opacity="0.5"/>
+        <circle cx="59" cy="54" r="3.4" fill="#E8B56A" opacity="0.5"/>
         ${brows}
         ${mouth}
       </svg>
@@ -111,6 +251,13 @@
 
   function lockSvg() {
     return '<svg class="node__lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  }
+
+  function freeze(root) {
+    if (!root) return;
+    root.querySelectorAll('button, input').forEach((el) => {
+      el.disabled = true;
+    });
   }
 
   /* ---------- Progress store ---------- */
@@ -127,6 +274,23 @@
     };
   }
 
+  function pickShow() {
+    return Math.random() < 0.35 ? 'correct' : 'wrong';
+  }
+
+  function sanitizeEntry(raw, retryDefault) {
+    if (!raw || !byId.has(Number(raw.id))) return null;
+    const item = byId.get(Number(raw.id));
+    let type = TYPES.includes(raw.type) ? raw.type : 'yaz';
+    if (!eligibleTypes(item).includes(type)) type = 'yaz';
+    return {
+      id: item.id,
+      retry: raw.retry === undefined ? retryDefault : Boolean(raw.retry),
+      type,
+      show: raw.show === 'correct' ? 'correct' : 'wrong',
+    };
+  }
+
   function sanitizeSession(raw) {
     if (!raw || typeof raw !== 'object') return null;
     const lesson = Number(raw.lesson);
@@ -134,8 +298,9 @@
     if (!Array.isArray(raw.queue) || !raw.queue.length) return null;
     const queue = [];
     for (const entry of raw.queue) {
-      if (!entry || !byId.has(Number(entry.id))) return null;
-      queue.push({ id: Number(entry.id), retry: Boolean(entry.retry) });
+      const clean = sanitizeEntry(entry, false);
+      if (!clean) return null;
+      queue.push(clean);
     }
     const pos = Number(raw.pos);
     if (!Number.isInteger(pos) || pos < 0 || pos > queue.length) return null;
@@ -161,8 +326,7 @@
     try {
       const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
       if (!raw || typeof raw !== 'object' || raw.v !== 1) return defaultProgress();
-      const base = defaultProgress();
-      const progress = { ...base };
+      const progress = defaultProgress();
       progress.completed = Array.from({ length: LESSON_COUNT }, (_, i) => Boolean(Array.isArray(raw.completed) && raw.completed[i]));
       progress.xp = Number.isFinite(Number(raw.xp)) ? Math.max(0, Math.floor(Number(raw.xp))) : 0;
       progress.hearts = Number.isFinite(Number(raw.hearts)) ? Math.max(0, Math.min(MAX_HEARTS, Math.floor(Number(raw.hearts)))) : MAX_HEARTS;
@@ -183,6 +347,89 @@
     } catch (error) {
       /* Depolama kapalıysa oyun yine çalışır. */
     }
+  }
+
+  /* ---------- Auth & API ---------- */
+
+  let auth = loadAuth();
+  let authUser = null;
+  let xpTimer = null;
+
+  function loadAuth() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null');
+      if (raw && typeof raw.token === 'string' && typeof raw.username === 'string') {
+        return { token: raw.token, username: raw.username };
+      }
+    } catch (error) {
+      /* yoksay */
+    }
+    return null;
+  }
+
+  function saveAuth() {
+    try {
+      localStorage.setItem(AUTH_KEY, JSON.stringify(auth));
+    } catch (error) {
+      /* yoksay */
+    }
+  }
+
+  function clearAuth() {
+    auth = null;
+    authUser = null;
+    try {
+      localStorage.removeItem(AUTH_KEY);
+    } catch (error) {
+      /* yoksay */
+    }
+  }
+
+  async function api(path, options = {}) {
+    const headers = { ...(options.headers || {}) };
+    if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (auth && auth.token) headers.Authorization = `Bearer ${auth.token}`;
+    let res;
+    try {
+      res = await fetch(`${API_BASE}/api${path}`, {
+        method: options.method || 'GET',
+        headers,
+        body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+      });
+    } catch (error) {
+      return { ok: false, status: 0, data: {}, error: 'Sunucuya ulaşılamadı. İnternet bağlantını kontrol et.' };
+    }
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (error) {
+      data = {};
+    }
+    return { ok: res.ok, status: res.status, data: data || {}, error: (data && data.error) || '' };
+  }
+
+  function scheduleXpSync() {
+    if (!auth) return;
+    clearTimeout(xpTimer);
+    xpTimer = window.setTimeout(() => { syncXp(); }, 500);
+  }
+
+  async function syncXp() {
+    if (!auth) return null;
+    if (xpTimer) {
+      clearTimeout(xpTimer);
+      xpTimer = null;
+    }
+    const r = await api('/xp', { method: 'POST', body: { xp: P.xp } });
+    if (r.ok && r.data && Number.isFinite(Number(r.data.xp))) {
+      const serverXp = Number(r.data.xp);
+      if (serverXp > P.xp) {
+        P.xp = serverXp;
+        save();
+        renderTopbar();
+      }
+    }
+    return r;
   }
 
   /* ---------- Top bar ---------- */
@@ -218,6 +465,221 @@
     el.classList.add('is-pulsing');
   }
 
+  /* ---------- Auth screen ---------- */
+
+  let view = 'auth';
+
+  function renderAuth(mode = 'login') {
+    view = 'auth';
+    authUser = null;
+    renderTopbar();
+    const isLogin = mode !== 'register';
+    app.innerHTML = `
+      <section class="auth" aria-labelledby="auth-title">
+        <div class="auth__card">
+          ${mascot('happy', 'mascot--md')}
+          <p class="eyebrow">Türkçe pratik oyunu</p>
+          <h1 id="auth-title" tabindex="-1">Her Şey Bir Şeyle Başlar</h1>
+          <p class="auth__lead">Kayıt ol, 100 cümlelik yolu tamamla ve ligde XP topla. Kayıt ortaktır; ligde gerçek oyuncular sıralanır.</p>
+          <div class="auth__tabs" role="tablist" aria-label="Giriş veya kayıt">
+            <button type="button" role="tab" class="auth__tab ${isLogin ? 'is-active' : ''}" data-mode="login" aria-selected="${isLogin}">Giriş yap</button>
+            <button type="button" role="tab" class="auth__tab ${!isLogin ? 'is-active' : ''}" data-mode="register" aria-selected="${!isLogin}">Kayıt ol</button>
+          </div>
+          <form class="auth__form" id="auth-form" novalidate>
+            <label class="field__label" for="auth-username">Kullanıcı adı</label>
+            <input class="answer__input" id="auth-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="20" placeholder="Örn: ayse_yazar">
+            <label class="field__label" for="auth-password">Şifre</label>
+            <input class="answer__input" id="auth-password" name="password" type="password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" maxlength="72" placeholder="En az 4 karakter">
+            <p class="answer__msg" id="auth-msg" role="status" aria-live="polite"></p>
+            <button type="submit" class="btn btn--primary btn3d btn--wide" id="auth-submit">${isLogin ? 'Giriş yap' : 'Kayıt ol'}</button>
+          </form>
+          <p class="auth__note">Kullanıcı adı 3-20 karakter olmalı (harf, rakam, alt çizgi). Şifre en az 4 karakterdir.</p>
+          <button type="button" class="link-btn" id="auth-league">Ligi görüntüle</button>
+        </div>
+      </section>
+    `;
+
+    app.querySelectorAll('.auth__tab').forEach((tab) => {
+      tab.addEventListener('click', () => {
+        if (view !== 'auth') return;
+        renderAuth(tab.dataset.mode);
+        const input = $('#auth-username');
+        if (input) input.focus({ preventScroll: true });
+      });
+    });
+
+    const form = $('#auth-form');
+    const msg = $('#auth-msg');
+    const submit = $('#auth-submit');
+    if (form) {
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        if (submit && submit.disabled) return;
+        const username = ($('#auth-username') || {}).value ? $('#auth-username').value.trim() : '';
+        const password = ($('#auth-password') || {}).value ? $('#auth-password').value : '';
+        if (!username) {
+          if (msg) msg.textContent = 'Kullanıcı adını yaz.';
+          return;
+        }
+        if (password.length < 4) {
+          if (msg) msg.textContent = 'Şifre en az 4 karakter olmalı.';
+          return;
+        }
+        if (msg) msg.textContent = '';
+        if (submit) {
+          submit.disabled = true;
+          submit.textContent = 'Lütfen bekle...';
+        }
+        const endpoint = isLogin ? '/login' : '/register';
+        const r = await api(endpoint, { method: 'POST', body: { username, password } });
+        if (!r.ok || !r.data || !r.data.token || !r.data.user) {
+          if (msg) msg.textContent = r.error || 'İşlem tamamlanamadı. Tekrar dene.';
+          if (submit) {
+            submit.disabled = false;
+            submit.textContent = isLogin ? 'Giriş yap' : 'Kayıt ol';
+          }
+          return;
+        }
+        auth = { token: r.data.token, username: r.data.user.username };
+        saveAuth();
+        authUser = r.data.user;
+        if (Number(r.data.user.xp) > P.xp) {
+          P.xp = Number(r.data.user.xp);
+          save();
+        }
+        renderTopbar();
+        await syncXp();
+        renderPath();
+      });
+    }
+
+    const leagueBtn = $('#auth-league');
+    if (leagueBtn) leagueBtn.addEventListener('click', () => renderLeague());
+
+    const title = $('#auth-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
+
+  async function doLogout() {
+    if (auth) {
+      await api('/logout', { method: 'POST', body: {} });
+    }
+    clearAuth();
+    renderAuth('login');
+  }
+
+  /* ---------- League ---------- */
+
+  function leagueRowHtml(player) {
+    const me = Boolean(auth && authUser && player.username === authUser.username);
+    const name = esc(player.username);
+    return `<li class="league-row${me ? ' is-me' : ''}">
+      <span class="league-rank">#${player.rank}</span>
+      <span class="league-name">${name}${me ? ' (sen)' : ''}</span>
+      <span class="league-xp">${player.xp} XP</span>
+    </li>`;
+  }
+
+  async function loadLeaguePreview() {
+    const box = $('#league-card-body');
+    if (!box) return;
+    const r = await api('/leaderboard');
+    if (!$('#league-card-body')) return;
+    if (!r.ok) {
+      box.innerHTML = `<p class="league-msg">${esc(r.error || 'Lig şu an yüklenemedi.')}</p>`;
+      return;
+    }
+    const players = Array.isArray(r.data.players) ? r.data.players : [];
+    if (!players.length) {
+      box.innerHTML = '<p class="league-empty">Henüz kayıtlı oyuncu yok. İlk sen ol!</p>';
+      return;
+    }
+    const top = players.slice(0, 3);
+    let own = null;
+    if (authUser) {
+      const index = players.findIndex((p) => p.username === authUser.username);
+      if (index >= 3) own = players[index];
+      else if (index === -1) {
+        const me = await api('/me');
+        if (me.ok && me.data && me.data.user) {
+          own = { rank: me.data.user.rank, username: me.data.user.username, xp: me.data.user.xp };
+        }
+      }
+    }
+    if (!$('#league-card-body')) return;
+    box.innerHTML = `<ol class="league-list">${top.map(leagueRowHtml).join('')}</ol>${own ? `<ol class="league-list">${leagueRowHtml(own)}</ol>` : ''}`;
+  }
+
+  async function loadLeagueFull() {
+    const box = $('#league-full');
+    if (!box) return;
+    const [r, me] = await Promise.all([
+      api('/leaderboard'),
+      auth ? api('/me') : Promise.resolve(null),
+    ]);
+    if (!$('#league-full')) return;
+    if (!r.ok) {
+      box.innerHTML = `<p class="league-msg">${esc(r.error || 'Lig şu an yüklenemedi.')}</p>`;
+      return;
+    }
+    const players = Array.isArray(r.data.players) ? r.data.players : [];
+    const totalEl = $('#league-total');
+    if (totalEl) totalEl.textContent = `${Number(r.data.total) || players.length} oyuncu`;
+    if (!players.length) {
+      box.innerHTML = '<p class="league-empty">Henüz kayıtlı oyuncu yok. İlk sen ol!</p>';
+      return;
+    }
+    let own = null;
+    if (auth && authUser) {
+      const index = players.findIndex((p) => p.username === authUser.username);
+      if (index === -1 && me && me.ok && me.data && me.data.user) {
+        own = { rank: me.data.user.rank, username: me.data.user.username, xp: me.data.user.xp };
+      }
+    }
+    box.innerHTML = `<ol class="league-list">${players.map(leagueRowHtml).join('')}</ol>${own ? `<ol class="league-list">${leagueRowHtml(own)}</ol>` : ''}`;
+  }
+
+  function renderLeague() {
+    view = 'league';
+    renderTopbar();
+    app.innerHTML = `
+      <section class="path" aria-labelledby="league-title">
+        <div class="path__intro">
+          <p class="eyebrow">Lig</p>
+          <h1 id="league-title" tabindex="-1">Lig</h1>
+          <p class="path__lead">Kayıtlı oyuncular toplam XP'ye göre sıralanır. Yalnızca gerçek kayıtlı hesaplar listelenir.</p>
+        </div>
+        <div class="league-card" style="margin-top:1.2rem">
+          <div class="league-card__head"><h2>Oyuncular</h2><span id="league-total"></span></div>
+          <div id="league-full"><p class="league-msg">Yükleniyor...</p></div>
+        </div>
+        <div class="path__footer" style="gap:.6rem;flex-wrap:wrap">
+          <button type="button" class="btn btn--primary btn3d btn--small" id="league-refresh">Yenile</button>
+          <button type="button" class="btn btn--ghost btn3d btn--small" id="league-back">${authUser ? 'Yola dön' : 'Girişe dön'}</button>
+        </div>
+      </section>
+    `;
+    const refresh = $('#league-refresh');
+    if (refresh) refresh.addEventListener('click', () => {
+      const box = $('#league-full');
+      if (box) box.innerHTML = '<p class="league-msg">Yükleniyor...</p>';
+      loadLeagueFull();
+    });
+    const back = $('#league-back');
+    if (back) back.addEventListener('click', () => {
+      if (authUser) renderPath();
+      else renderAuth('login');
+    });
+    const title = $('#league-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    (async () => {
+      if (auth) await syncXp();
+      await loadLeagueFull();
+    })();
+  }
+
   /* ---------- Path screen ---------- */
 
   function nextLessonIndex() {
@@ -225,6 +687,10 @@
   }
 
   function renderPath() {
+    if (!authUser) {
+      renderAuth('login');
+      return;
+    }
     view = 'path';
     renderTopbar();
     const next = nextLessonIndex();
@@ -258,11 +724,24 @@
     app.innerHTML = `
       <section class="path" aria-labelledby="path-title">
         <div class="path__intro">
-          <p class="eyebrow">Türkçe · Yanlış cümleyi düzelt</p>
+          <p class="eyebrow">Türkçe · Cümleyi düzelt</p>
           <h1 id="path-title" tabindex="-1">Her Şey <span>Bir Şeyle</span> Başlar</h1>
-          <p class="path__meta">Rumuz: <strong>ÖnderSeven</strong></p>
-          <p class="path__lead">100 cümle, 10 ders. Her derste 10 cümle ve 2 ara oyun. Cümleyi düzelt, XP kazan.</p>
+          <div class="account">
+            <span class="account__who">Oyuncu: <strong>${esc(authUser.username)}</strong></span>
+            <span class="account__actions">
+              <button type="button" class="btn btn--ghost btn3d btn--small" id="open-league">Lig</button>
+              <button type="button" class="btn btn--ghost btn3d btn--small" id="logout-btn">Çıkış</button>
+            </span>
+          </div>
+          <p class="path__lead">100 cümle, 10 ders. Her derste 10 cümle ve 2 ara oyun. Yaz, diz, seç ve düzelt; XP kazan.</p>
         </div>
+        <section class="league-card" aria-labelledby="league-mini-title">
+          <div class="league-card__head">
+            <h2 id="league-mini-title">Lig</h2>
+            <button type="button" class="link-btn" id="league-more">Tümünü gör</button>
+          </div>
+          <div id="league-card-body"><p class="league-msg">Lig yükleniyor...</p></div>
+        </section>
         ${allDone ? `
           <div class="path__banner">
             ${mascot('cheer', 'mascot--sm')}
@@ -281,19 +760,40 @@
     });
     const resetBtn = $('#reset-all');
     if (resetBtn) resetBtn.addEventListener('click', resetAll);
+    const logoutBtn = $('#logout-btn');
+    if (logoutBtn) logoutBtn.addEventListener('click', doLogout);
+    const leagueBtn = $('#open-league');
+    if (leagueBtn) leagueBtn.addEventListener('click', renderLeague);
+    const leagueMore = $('#league-more');
+    if (leagueMore) leagueMore.addEventListener('click', renderLeague);
+    const title = $('#path-title');
+    if (title) title.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    loadLeaguePreview();
   }
 
   /* ---------- Lesson session ---------- */
 
-  let view = 'path';
   let activeLesson = 0;
   let feedbackState = null;
 
   function newSession(lessonIndex) {
+    const items = shuffle(lessons[lessonIndex]);
+    const deck = [];
+    while (deck.length < items.length) deck.push(...shuffle(TYPES));
+    const usage = {};
+    const queue = items.map((item, idx) => {
+      const eligible = eligibleTypes(item);
+      let type = deck[idx];
+      if (!eligible.includes(type)) {
+        type = eligible.slice().sort((a, b) => (usage[a] || 0) - (usage[b] || 0))[0];
+      }
+      usage[type] = (usage[type] || 0) + 1;
+      return { id: item.id, retry: false, type, show: pickShow() };
+    });
     return {
       lesson: lessonIndex,
-      queue: shuffle(lessons[lessonIndex]).map((item) => ({ id: item.id, retry: false })),
+      queue,
       pos: 0,
       firstPassDone: 0,
       firstPassCorrect: 0,
@@ -303,7 +803,18 @@
     };
   }
 
+  function makeRetryEntry(item, prevType) {
+    const eligible = eligibleTypes(item);
+    const pool = eligible.filter((t) => t !== prevType);
+    const type = shuffle(pool.length ? pool : eligible)[0];
+    return { id: item.id, retry: true, type, show: pickShow() };
+  }
+
   function startLesson(lessonIndex) {
+    if (!authUser) {
+      renderAuth('login');
+      return;
+    }
     if (!lessons[lessonIndex] || !lessons[lessonIndex].length) return;
     if (!P.completed[lessonIndex] && lessonIndex !== nextLessonIndex()) return;
     activeLesson = lessonIndex;
@@ -325,13 +836,19 @@
   }
 
   function goPath() {
-    P.session = P.session || null;
+    if (!authUser) {
+      renderAuth('login');
+      return;
+    }
     save();
     renderPath();
   }
 
   function resetAll() {
+    const keepXp = P.xp;
     P = defaultProgress();
+    // Ligdeki toplam XP korunur; yalnızca cihazdaki ders ilerlemesi sıfırlanır.
+    P.xp = keepXp;
     save();
     renderTopbar();
     renderPath();
@@ -399,28 +916,55 @@
     renderQuestion();
   }
 
-  /* ---------- Question ---------- */
+  /* ---------- Questions ---------- */
+
+  function qHeader(session, entry, title) {
+    return `<p class="qcard__label"><span>Ders ${session.lesson + 1} · ${esc(title)}</span><span class="xp-chip">+${XP_SENTENCE} XP</span></p>${entry.retry ? '<p class="qcard__retry">Tekrar sorulan cümle</p>' : ''}`;
+  }
 
   function renderQuestion() {
     const session = P.session;
     const stage = $('#stage');
-    const entry = session.queue[session.pos];
+    const entry = session ? session.queue[session.pos] : null;
     const item = entry ? byId.get(entry.id) : null;
     if (!item || !stage) {
       renderPath();
       return;
     }
     updateLessonBar();
+    const q = { item, entry, session, stage };
+    switch (entry.type) {
+      case 'diz':
+        renderDiz(q);
+        break;
+      case 'dogru-mu':
+        renderDogruMu(q);
+        break;
+      case 'hata-sec':
+        renderHataSec(q);
+        break;
+      case 'bosluk':
+        renderBosluk(q);
+        break;
+      case 'secenek':
+        renderSecenek(q);
+        break;
+      default:
+        renderYaz(q);
+    }
+  }
+
+  /* 1) Yanlış cümleyi yazma */
+  function renderYaz({ item, entry, session, stage }) {
     stage.innerHTML = `
       <div class="qcard">
-        <p class="qcard__label"><span>Ders ${session.lesson + 1} · Yanlış cümleyi düzelt</span><span class="xp-chip">+${XP_SENTENCE} XP</span></p>
-        ${entry.retry ? '<p class="qcard__retry">Tekrar sorulan cümle</p>' : ''}
+        ${qHeader(session, entry, TYPE_TITLES.yaz)}
         <p class="qcard__sentence"><span class="sr-only">Yanlış cümle: </span>${esc(item.wrong)}</p>
         <form class="answer" id="answer-form" novalidate>
           <label class="answer__label" for="answer-input">Doğrusunu yaz</label>
           <input class="answer__input" id="answer-input" name="answer" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Doğru cümleyi yaz...">
           <p class="answer__msg" id="answer-msg" role="status" aria-live="polite"></p>
-          <p class="qcard__hint">Büyük/küçük harf, boşluk ve noktalama farkı önemli değil.</p>
+          <p class="qcard__hint">Büyük/küçük harf, boşluk ve noktalama farkı önemli değil; kesme işaretine dikkat et.</p>
           <div class="answer__actions">
             <button type="submit" class="btn btn--primary btn3d btn--wide" id="check-btn">Kontrol Et</button>
             <button type="button" class="btn btn--ghost btn3d btn--small btn--wide" id="reveal-btn">Doğrusunu göster (XP yok)</button>
@@ -444,6 +988,7 @@
           return;
         }
         const ok = normalizeAnswer(input.value) === normalizeAnswer(item.correct);
+        if (input) input.disabled = true;
         answerQuestion(item, ok, false);
       });
     }
@@ -451,9 +996,307 @@
     if (input) input.focus({ preventScroll: true });
   }
 
+  /* 2) Kelime dizme */
+  function renderDiz({ item, entry, session, stage }) {
+    const tokens = splitTokens(item.correct).map((t, i) => ({ ...t, i }));
+    const order = shuffle(tokens.map((t) => t.i));
+    const picked = [];
+    stage.innerHTML = `
+      <div class="qcard">
+        ${qHeader(session, entry, TYPE_TITLES.diz)}
+        <p class="qcard__sentence qcard__sentence--prompt">Doğru cümleyi kur: kelimelere sırayla dokun.</p>
+        <p class="qcard__wrong"><small>Yanlış cümle</small>${esc(item.wrong)}</p>
+        <div class="answer-line" id="answer-line" aria-label="Kurduğun cümle"></div>
+        <div class="bank" id="bank" role="group" aria-label="Kelime bankası"></div>
+        <p class="qcard__hint">Kurduğun kelimeye dokunarak geri alabilirsin. Noktalama ve büyük/küçük harf farkı önemli değil.</p>
+        <div class="answer__actions">
+          <button type="button" class="btn btn--primary btn3d btn--wide" id="check-btn" disabled>Kontrol Et</button>
+        </div>
+      </div>
+    `;
+    const bank = $('#bank', stage);
+    const line = $('#answer-line', stage);
+    const check = $('#check-btn', stage);
+
+    function draw() {
+      if (!bank || !line || !check) return;
+      bank.innerHTML = order.map((i) => {
+        const t = tokens[i];
+        return `<button type="button" class="word-tile ${t.punct ? 'is-punct' : ''}" data-i="${i}" ${picked.includes(i) ? 'hidden' : ''}>${esc(t.text)}</button>`;
+      }).join('');
+      line.innerHTML = picked.length
+        ? picked.map((i) => {
+          const t = tokens[i];
+          return `<button type="button" class="word-tile ${t.punct ? 'is-punct' : ''}" data-back="${i}">${esc(t.text)}</button>`;
+        }).join('')
+        : '<span class="answer-line__empty">Kelimeleri buraya diz</span>';
+      check.disabled = picked.length === 0;
+      bank.querySelectorAll('[data-i]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          picked.push(Number(btn.dataset.i));
+          draw();
+        });
+      });
+      line.querySelectorAll('[data-back]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const idx = picked.indexOf(Number(btn.dataset.back));
+          if (idx >= 0) {
+            picked.splice(idx, 1);
+            draw();
+          }
+        });
+      });
+    }
+    draw();
+    if (check) {
+      check.addEventListener('click', () => {
+        if (feedbackState) return;
+        const built = picked.filter((i) => !tokens[i].punct).map((i) => tokens[i].text).join(' ');
+        const ok = built.length > 0 && normalizeAnswer(built) === normalizeAnswer(item.correct);
+        freeze(stage);
+        answerQuestion(item, ok, false);
+      });
+    }
+  }
+
+  /* 3) Bu cümle doğru mu? */
+  function renderDogruMu({ item, entry, session, stage }) {
+    const showWrong = entry.show !== 'correct';
+    const shown = showWrong ? item.wrong : item.correct;
+    stage.innerHTML = `
+      <div class="qcard">
+        ${qHeader(session, entry, TYPE_TITLES['dogru-mu'])}
+        <p class="qcard__sentence qcard__sentence--prompt">Bu cümle doğru mu?</p>
+        <p class="qcard__sentence">${esc(shown)}</p>
+        <div class="choice-grid" id="judge" role="group" aria-label="Cümle doğru mu?">
+          <button type="button" class="choice-btn" data-j="dogru">Doğru</button>
+          <button type="button" class="choice-btn" data-j="yanlis">Yanlış</button>
+        </div>
+        <div id="step2"></div>
+      </div>
+    `;
+    const judge = $('#judge', stage);
+    const step2 = $('#step2', stage);
+    if (!judge || !step2) return;
+    judge.querySelectorAll('[data-j]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (feedbackState) return;
+        judge.querySelectorAll('button').forEach((b) => { b.disabled = true; });
+        const choice = btn.dataset.j;
+        const right = showWrong ? 'yanlis' : 'dogru';
+        if (choice !== right) {
+          answerQuestion(item, false, false);
+          return;
+        }
+        if (!showWrong) {
+          answerQuestion(item, true, false);
+          return;
+        }
+        const options = shuffle([{ text: item.correct, ok: true }, ...sentenceVariants(item).map((text) => ({ text, ok: false }))]);
+        step2.innerHTML = `
+          <div class="answer" style="margin-top:.8rem">
+            <p class="answer__label">Cümle yanlış. Şimdi doğrusunu seç:</p>
+            <div class="mini__options" id="pick-correct">
+              ${options.map((o, i) => `<button type="button" class="mini-option" data-i="${i}">${esc(o.text)}</button>`).join('')}
+            </div>
+          </div>
+        `;
+        const pick = $('#pick-correct', step2);
+        if (pick) {
+          pick.querySelectorAll('.mini-option').forEach((ob) => {
+            ob.addEventListener('click', () => {
+              if (feedbackState) return;
+              const opt = options[Number(ob.dataset.i)];
+              pick.querySelectorAll('.mini-option').forEach((other) => {
+                const o = options[Number(other.dataset.i)];
+                other.disabled = true;
+                if (o.ok) other.classList.add('is-correct');
+                else if (other === ob) other.classList.add('is-wrong');
+                else other.classList.add('is-muted');
+              });
+              answerQuestion(item, opt.ok, false);
+            });
+          });
+          const first = pick.querySelector('.mini-option');
+          if (first) first.focus({ preventScroll: true });
+        }
+      });
+    });
+  }
+
+  /* 4) Hatayı dokunarak seç ve doğrusunu yaz */
+  function renderHataSec({ item, entry, session, stage }) {
+    const chunks = diffChunks(item);
+    const chunk = chunks[0];
+    if (!chunk) {
+      entry.type = 'yaz';
+      renderYaz({ item, entry, session, stage });
+      return;
+    }
+    const wrongWords = wordsOf(item.wrong);
+    const selected = new Set();
+    stage.innerHTML = `
+      <div class="qcard">
+        ${qHeader(session, entry, TYPE_TITLES['hata-sec'])}
+        <p class="qcard__sentence qcard__sentence--prompt">Yanlış cümlede hatayı bul: yanlış yazılan yere dokun, sonra doğrusunu yaz.</p>
+        <div class="pick-sentence" id="pick-sentence" role="group" aria-label="Cümledeki kelimeler">
+          ${wrongWords.map((word, i) => `<button type="button" class="pick-word" data-w="${i}">${esc(word)}</button>`).join('')}
+        </div>
+        <form class="answer" id="answer-form" novalidate>
+          <label class="answer__label" for="answer-input">Doğrusu ne olmalı?</label>
+          <input class="answer__input" id="answer-input" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Doğru yazılışı yaz...">
+          <p class="answer__msg" id="answer-msg" role="status" aria-live="polite"></p>
+          <p class="qcard__hint">Birden çok kelime seçebilirsin. Noktalama ve büyük/küçük harf farkı önemli değil; kesme işaretine dikkat et.</p>
+          <div class="answer__actions">
+            <button type="submit" class="btn btn--primary btn3d btn--wide" id="check-btn">Kontrol Et</button>
+          </div>
+        </form>
+      </div>
+    `;
+    const chips = Array.from(stage.querySelectorAll('.pick-word'));
+    const form = $('#answer-form', stage);
+    const input = $('#answer-input', stage);
+    const msg = $('#answer-msg', stage);
+    const inChunk = (i) => i >= chunk.wi0 && i < chunk.wi1;
+
+    function paint() {
+      chips.forEach((chip) => {
+        const i = Number(chip.dataset.w);
+        chip.classList.toggle('is-picked', selected.has(i));
+        chip.setAttribute('aria-pressed', selected.has(i) ? 'true' : 'false');
+      });
+    }
+    chips.forEach((chip) => {
+      chip.addEventListener('click', () => {
+        if (feedbackState) return;
+        const i = Number(chip.dataset.w);
+        if (inChunk(i)) {
+          const allPicked = [];
+          for (let k = chunk.wi0; k < chunk.wi1; k += 1) allPicked.push(k);
+          const isOn = allPicked.every((k) => selected.has(k));
+          allPicked.forEach((k) => {
+            if (isOn) selected.delete(k);
+            else selected.add(k);
+          });
+        } else if (selected.has(i)) {
+          selected.delete(i);
+        } else {
+          selected.add(i);
+        }
+        paint();
+      });
+    });
+
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (feedbackState) return;
+        if (!selected.size) {
+          if (msg) msg.textContent = 'Önce yanlış yazılan yere dokun.';
+          return;
+        }
+        if (!input || !input.value.trim()) {
+          if (msg) msg.textContent = 'Doğrusunu yaz.';
+          shake(input);
+          return;
+        }
+        const expected = new Set();
+        for (let k = chunk.wi0; k < chunk.wi1; k += 1) expected.add(k);
+        const sameSet = selected.size === expected.size && Array.from(expected).every((k) => selected.has(k));
+        const ok = sameSet && normalizeAnswer(input.value) === normalizeAnswer(chunk.cText);
+        freeze(stage);
+        answerQuestion(item, ok, false);
+      });
+    }
+    if (input) input.focus({ preventScroll: true });
+  }
+
+  /* 5) Boşluk doldurma (seçeneklerden) */
+  function renderBosluk({ item, entry, session, stage }) {
+    const chunk = diffChunks(item)[0];
+    if (!chunk) {
+      entry.type = 'yaz';
+      renderYaz({ item, entry, session, stage });
+      return;
+    }
+    const cw = wordsOf(item.correct);
+    const before = cw.slice(0, chunk.cj0).join(' ');
+    const after = cw.slice(chunk.cj1).join(' ');
+    const options = shuffle([
+      { text: chunk.cText, ok: true },
+      { text: chunk.wText, ok: false },
+    ]);
+    stage.innerHTML = `
+      <div class="qcard">
+        ${qHeader(session, entry, TYPE_TITLES.bosluk)}
+        <p class="qcard__sentence qcard__sentence--prompt">Boşluğa hangisi gelmeli?</p>
+        <p class="mini-sentence">${before ? `${esc(before)} ` : ''}<span class="mini-blank" aria-label="boşluk"></span>${after ? ` ${esc(after)}` : ''}</p>
+        <div class="mini__options" id="options" role="group" aria-label="Seçenekler">
+          ${options.map((o, i) => `<button type="button" class="mini-option" data-i="${i}">${esc(o.text)}</button>`).join('')}
+        </div>
+      </div>
+    `;
+    const box = $('#options', stage);
+    if (!box) return;
+    box.querySelectorAll('.mini-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (feedbackState) return;
+        const chosen = options[Number(btn.dataset.i)];
+        box.querySelectorAll('.mini-option').forEach((other) => {
+          const o = options[Number(other.dataset.i)];
+          other.disabled = true;
+          if (o.ok) other.classList.add('is-correct');
+          else if (other === btn) other.classList.add('is-wrong');
+          else other.classList.add('is-muted');
+        });
+        answerQuestion(item, chosen.ok, false);
+      });
+    });
+    const first = box.querySelector('.mini-option');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  /* 6) Doğru cümleyi seç */
+  function renderSecenek({ item, entry, session, stage }) {
+    const options = shuffle([
+      { text: item.correct, ok: true },
+      ...sentenceVariants(item).map((text) => ({ text, ok: false })),
+    ]);
+    stage.innerHTML = `
+      <div class="qcard">
+        ${qHeader(session, entry, TYPE_TITLES.secenek)}
+        <p class="qcard__wrong"><small>Yanlış cümle</small>${esc(item.wrong)}</p>
+        <p class="qcard__sentence qcard__sentence--prompt">Bu cümleyi doğru hâline getiren seçeneği seç.</p>
+        <div class="mini__options" id="options" role="group" aria-label="Seçenekler">
+          ${options.map((o, i) => `<button type="button" class="mini-option" data-i="${i}">${esc(o.text)}</button>`).join('')}
+        </div>
+      </div>
+    `;
+    const box = $('#options', stage);
+    if (!box) return;
+    box.querySelectorAll('.mini-option').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        if (feedbackState) return;
+        const chosen = options[Number(btn.dataset.i)];
+        box.querySelectorAll('.mini-option').forEach((other) => {
+          const o = options[Number(other.dataset.i)];
+          other.disabled = true;
+          if (o.ok) other.classList.add('is-correct');
+          else if (other === btn) other.classList.add('is-wrong');
+          else other.classList.add('is-muted');
+        });
+        answerQuestion(item, chosen.ok, false);
+      });
+    });
+    const first = box.querySelector('.mini-option');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  /* ---------- Answer handling ---------- */
+
   function answerQuestion(item, ok, reveal) {
     const session = P.session;
-    if (!session || session.mini || feedbackState) return;
+    if (!authUser || !session || session.mini || feedbackState) return;
     const entry = session.queue[session.pos];
     if (!entry) return;
 
@@ -461,8 +1304,9 @@
       P.xp += XP_SENTENCE;
       session.xpEarned += XP_SENTENCE;
       if (!entry.retry) session.firstPassCorrect += 1;
+      scheduleXpSync();
     } else {
-      session.queue.push({ id: item.id, retry: true });
+      session.queue.push(makeRetryEntry(item, entry.type));
       if (!reveal) P.hearts = Math.max(0, P.hearts - 1);
     }
     if (!entry.retry) {
@@ -569,11 +1413,11 @@
         const item = byId.get(session.queue[i].id);
         if (item && !answered.includes(item)) answered.push(item);
       }
-      const eligible = base.filter((item) => singleDiff(item));
-      const earlier = answered.filter((item) => singleDiff(item));
-      const fromLesson = lessons[session.lesson].filter((item) => singleDiff(item));
-      const pool = eligible.length ? eligible : (earlier.length ? earlier : fromLesson);
-      if (pool.length) return { type: wanted, itemId: shuffle(pool)[0].id };
+      const eligible = base.filter((item) => hasSingleChunk(item));
+      const earlier = answered.filter((item) => hasSingleChunk(item));
+      const fromLesson = lessons[session.lesson].filter((item) => hasSingleChunk(item));
+      const chosenPool = eligible.length ? eligible : (earlier.length ? earlier : fromLesson);
+      if (chosenPool.length) return { type: wanted, itemId: shuffle(chosenPool)[0].id };
     }
     return { type: 'hizli-sec', itemId: shuffle(base)[0].id };
   }
@@ -618,11 +1462,12 @@
         if (P.session) P.session.xpEarned += XP_MINI;
         save();
         renderTopbar('xp');
+        scheduleXpSync();
       }
       const feedback = $('#mini-feedback', stage);
       if (feedback) {
         feedback.className = `mini__feedback is-show ${ok ? 'is-ok' : 'is-no'}`;
-        feedback.innerHTML = `<strong>${ok ? `Doğru! +${XP_MINI} XP` : 'Bu sefer olmadı, XP yok.'}</strong><span>${esc(item.rule)}</span>`;
+        feedback.innerHTML = `<strong>${ok ? `Doğru! +${XP_MINI} XP` : 'Bu sefer olmadı, XP yok.'}</strong><span>${esc(item.rule)}</span><span> Doğrusu: <strong style="display:inline">${esc(item.correct)}</strong></span>`;
       }
       if (nextBtn) {
         nextBtn.hidden = false;
@@ -638,7 +1483,7 @@
       body.innerHTML = `
         <p class="qcard__sentence qcard__sentence--prompt">Doğru yazımı hızlıca seç.</p>
         <div class="mini__options" role="group" aria-label="Doğru yazımı seç" style="margin-top: .7rem;">
-          ${options.map((opt) => `<button type="button" class="mini-option" data-ok="${opt.ok ? '1' : '0'}">${esc(opt.text)}</button>`).join('')}
+          ${options.map((opt, i) => `<button type="button" class="mini-option" data-i="${i}">${esc(opt.text)}</button>`).join('')}
         </div>
       `;
       let solved = false;
@@ -647,25 +1492,22 @@
         btn.addEventListener('click', () => {
           if (solved) return;
           solved = true;
-          const ok = btn.dataset.ok === '1';
+          const chosen = options[Number(btn.dataset.i)];
           buttons.forEach((other) => {
+            const o = options[Number(other.dataset.i)];
             other.disabled = true;
-            if (other === btn) {
-              other.classList.add(ok ? 'is-correct' : 'is-wrong');
-            } else if (ok) {
-              other.classList.add('is-muted');
-            } else {
-              other.classList.add('is-correct');
-            }
+            if (o.ok) other.classList.add('is-correct');
+            else if (other === btn) other.classList.add('is-wrong');
+            else other.classList.add('is-muted');
           });
-          finishMini(ok);
+          finishMini(chosen.ok);
         });
       });
       return;
     }
 
-    const diff = singleDiff(item);
-    if (!diff) {
+    const chunk = hasSingleChunk(item) ? diffChunks(item)[0] : null;
+    if (!chunk) {
       session.mini = { type: 'hizli-sec', itemId: item.id };
       save();
       renderMini();
@@ -673,10 +1515,11 @@
     }
 
     if (mini.type === 'hatayi-yakala') {
+      const wrongWords = wordsOf(item.wrong);
       body.innerHTML = `
-        <p class="qcard__sentence qcard__sentence--prompt">Yanlış yazılan kelimeye dokun.</p>
+        <p class="qcard__sentence qcard__sentence--prompt">Yanlış yazılan yere dokun.</p>
         <div class="mini-words" role="group" aria-label="Cümledeki kelimeler" style="margin-top: .7rem;">
-          ${diff.wrongWords.map((word, index) => `<button type="button" class="mini-word" data-index="${index}">${esc(word)}</button>`).join('')}
+          ${wrongWords.map((word, index) => `<button type="button" class="mini-word" data-index="${index}">${esc(word)}</button>`).join('')}
         </div>
       `;
       let solved = false;
@@ -686,16 +1529,18 @@
           if (solved) return;
           solved = true;
           const index = Number(btn.dataset.index);
-          const ok = index === diff.index;
+          const ok = index >= chunk.wi0 && index < chunk.wi1;
           buttons.forEach((other) => {
+            const oi = Number(other.dataset.index);
             other.disabled = true;
-            other.classList.add('is-muted');
-            if (Number(other.dataset.index) === diff.index) {
-              other.classList.remove('is-muted');
+            if (oi >= chunk.wi0 && oi < chunk.wi1) {
               other.classList.add('is-hit');
+            } else if (other === btn) {
+              other.classList.add('is-wrong');
+            } else {
+              other.classList.add('is-muted');
             }
           });
-          if (!ok) btn.classList.add('is-wrong');
           finishMini(ok);
         });
       });
@@ -703,15 +1548,14 @@
     }
 
     /* bosluk-doldur */
-    const targetFull = diff.correctWords[diff.index];
-    const target = targetFull.replace(/[.,!?;:…"]+$/u, '');
-    const blankWords = diff.correctWords.map((word, index) => (index === diff.index
-      ? '<span class="mini-blank" aria-label="boşluk"></span>'
-      : esc(word)));
+    const cw = wordsOf(item.correct);
+    const before = cw.slice(0, chunk.cj0).join(' ');
+    const after = cw.slice(chunk.cj1).join(' ');
+    const target = chunk.cText.replace(TRAIL_PUNCT, '');
     body.innerHTML = `
       <p class="qcard__sentence qcard__sentence--prompt">Boşluğa doğru kelimeyi yaz.</p>
-      <p class="mini-sentence" style="margin-top: .7rem;">${blankWords.join(' ')}</p>
-      <p class="qcard__hint">Yanlış hâli: <span style="color: var(--warn); font-weight: 700;">${esc(item.wrong)}</span></p>
+      <p class="mini-sentence" style="margin-top: .7rem;">${before ? `${esc(before)} ` : ''}<span class="mini-blank" aria-label="boşluk"></span>${after ? ` ${esc(after)}` : ''}</p>
+      <p class="qcard__hint">Yanlış hâli: <span style="color: var(--amber); font-weight: 700;">${esc(item.wrong)}</span></p>
       <form class="answer" id="mini-form" novalidate style="margin-top: .7rem;">
         <label class="sr-only" for="mini-input">Boşluğa gelecek kelime</label>
         <input class="answer__input" id="mini-input" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Kelimeyi yaz...">
@@ -736,7 +1580,7 @@
           return;
         }
         solved = true;
-        const ok = normalizeAnswer(input.value) === normalizeAnswer(target);
+        const ok = normalizeAnswer(input.value) === normalizeAnswer(target) || normalizeAnswer(input.value) === normalizeAnswer(chunk.cText);
         input.disabled = true;
         if (checkBtn) checkBtn.disabled = true;
         input.classList.toggle('is-correct', ok);
@@ -770,7 +1614,7 @@
   }
 
   function confettiHtml(count) {
-    const colors = ['#8FCBA6', '#58CC02', '#F2EFE6', '#FFD86B', '#FF9F68', '#B9D3C4'];
+    const colors = ['#8FCBA6', '#58CC02', '#F2EFE6', '#FFD86B', '#E8B56A', '#B9D3C4'];
     let html = '';
     for (let i = 0; i < count; i += 1) {
       const x = Math.round((i + 0.5) * (100 / count));
@@ -790,6 +1634,7 @@
     updateStreak();
     P.session = null;
     save();
+    scheduleXpSync();
     renderTopbar();
     const allDone = totalLessons > 0 && P.completed.slice(0, totalLessons).every(Boolean);
     if (allDone && !wasDone) {
@@ -906,17 +1751,46 @@
   const brandHome = $('#brand-home');
   if (brandHome) brandHome.addEventListener('click', goPath);
 
-  renderTopbar();
-  if (P.session) {
-    if (P.session.milestone) {
-      const mini = makeMini(P.session);
-      P.session.milestone = null;
-      if (mini) P.session.mini = mini;
-      save();
+  async function boot() {
+    app.innerHTML = '<p class="noscript">Yükleniyor...</p>';
+    renderTopbar();
+    if (auth && auth.token) {
+      const r = await api('/me');
+      if (r.ok && r.data && r.data.user) {
+        authUser = r.data.user;
+        if (authUser.username !== auth.username) {
+          auth.username = authUser.username;
+          saveAuth();
+        }
+        if (Number(authUser.xp) > P.xp) {
+          P.xp = Number(authUser.xp);
+          save();
+        }
+      } else if (r.status === 401) {
+        clearAuth();
+      } else {
+        // Sunucuya şu an ulaşılamıyor; yerel kayıtla devam et.
+        authUser = { username: auth.username, xp: P.xp };
+      }
     }
-    activeLesson = P.session.lesson;
-    showLesson();
-  } else {
-    renderPath();
+    renderTopbar();
+    if (!authUser) {
+      renderAuth('login');
+      return;
+    }
+    if (P.session) {
+      if (P.session.milestone) {
+        const mini = makeMini(P.session);
+        P.session.milestone = null;
+        if (mini) P.session.mini = mini;
+        save();
+      }
+      activeLesson = P.session.lesson;
+      showLesson();
+    } else {
+      renderPath();
+    }
   }
+
+  boot();
 })();

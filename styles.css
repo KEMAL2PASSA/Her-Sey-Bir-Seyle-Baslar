@@ -1972,7 +1972,6 @@ button {
 
   .node--current .node__circle,
   .node__cta,
-  .confetti,
   .confetti {
     animation: none !important;
   }

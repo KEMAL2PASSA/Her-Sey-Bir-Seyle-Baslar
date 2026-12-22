@@ -24,6 +24,15 @@
     bosluk: 'Boşluğu doldur',
     secenek: 'Doğru cümleyi seç',
   };
+  const COIN_NEW = 15;
+  const COIN_REPEAT = 10;
+  const MAX_SHIELDS = 5;
+  const SHOP_ITEMS = [
+    { id: 'hearts', title: 'Can Doldurma', desc: '5 canını anında doldurur.', price: 40 },
+    { id: 'shield', title: 'Seri Kalkanı', desc: 'Bir gün kaçırırsan serin bozulmaz (en fazla 5).', price: 80 },
+    { id: 'double', title: 'Çift XP', desc: 'Bir sonraki dersin XP kazanımı iki katına çıkar.', price: 70 },
+    { id: 'hat', title: 'Maskot Şapkası', desc: 'Maskota kalıcı şapka. Sadece görünüm.', price: 100 },
+  ];
   const STORE_KEY = 'hsbs-duolingo-v1';
   const AUTH_KEY = 'hsbs-auth-v1';
   const PROD_ORIGIN = 'https://her-sey-bir-seyle-baslar-57htd7.freebuff.site';
@@ -230,9 +239,13 @@
     const arms = mood === 'cheer'
       ? '<path d="M13 48 3 36M67 48l10-12" fill="none" stroke="#8FCBA6" stroke-width="5" stroke-linecap="round"/>'
       : '';
+    const hat = P.hat
+      ? '<g><rect x="23" y="1" width="34" height="15" rx="3" fill="#E8B56A"/><rect x="23" y="9" width="34" height="4" fill="#8FCBA6"/><rect x="17" y="15" width="46" height="5" rx="2.5" fill="#E8B56A"/></g>'
+      : '';
     return `
       <svg class="mascot ${extraClass}" viewBox="0 0 80 84" aria-hidden="true" focusable="false">
         ${arms}
+        ${hat}
         <path d="M40 5C57 14 68 29 68 46c0 17-12 31-28 31S12 63 12 46C12 29 23 14 40 5Z" fill="#8FCBA6"/>
         <path d="M40 10c6 12 9 24 9 36 0 11-3 21-9 28" fill="none" stroke="#5FA879" stroke-width="2.6" stroke-linecap="round"/>
         <circle cx="30" cy="44" r="8.5" fill="#F2EFE6"/>
@@ -267,8 +280,12 @@
       v: 1,
       completed: Array(LESSON_COUNT).fill(false),
       xp: 0,
+      coins: 0,
       hearts: MAX_HEARTS,
       streak: 0,
+      shields: 0,
+      doubleXp: false,
+      hat: false,
       lastDay: null,
       session: null,
     };
@@ -331,6 +348,10 @@
       progress.xp = Number.isFinite(Number(raw.xp)) ? Math.max(0, Math.floor(Number(raw.xp))) : 0;
       progress.hearts = Number.isFinite(Number(raw.hearts)) ? Math.max(0, Math.min(MAX_HEARTS, Math.floor(Number(raw.hearts)))) : MAX_HEARTS;
       progress.streak = Number.isFinite(Number(raw.streak)) ? Math.max(0, Math.floor(Number(raw.streak))) : 0;
+      progress.coins = Number.isFinite(Number(raw.coins)) ? Math.max(0, Math.floor(Number(raw.coins))) : 0;
+      progress.shields = Number.isFinite(Number(raw.shields)) ? Math.max(0, Math.min(MAX_SHIELDS, Math.floor(Number(raw.shields)))) : 0;
+      progress.doubleXp = Boolean(raw.doubleXp);
+      progress.hat = Boolean(raw.hat);
       progress.lastDay = typeof raw.lastDay === 'string' ? raw.lastDay : null;
       progress.session = sanitizeSession(raw.session);
       return progress;
@@ -452,6 +473,12 @@
       xpEl.setAttribute('aria-label', `Toplam XP: ${P.xp}`);
       if (pulse === 'xp') pulseEl(xpEl);
     }
+    const coinsEl = $('#stat-coins');
+    if (coinsEl) {
+      coinsEl.innerHTML = `<svg class="stat__coin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>${P.coins}`;
+      coinsEl.setAttribute('aria-label', `Altın: ${P.coins}`);
+      if (pulse === 'coins') pulseEl(coinsEl);
+    }
     const bar = $('#overall-bar');
     if (bar) {
       const done = P.completed.filter(Boolean).length;
@@ -494,7 +521,8 @@
             <button type="submit" class="btn btn--primary btn3d btn--wide" id="auth-submit">${isLogin ? 'Giriş yap' : 'Kayıt ol'}</button>
           </form>
           <p class="auth__note">Kullanıcı adı 3-20 karakter olmalı (harf, rakam, alt çizgi). Şifre en az 4 karakterdir.</p>
-          <button type="button" class="link-btn" id="auth-league">Ligi görüntüle</button>
+          <button type="button" class="btn btn--ghost btn3d btn--wide" id="auth-guest">Misafir olarak oyna</button>
+          <p class="auth__note">Misafir olarak oynarsan ilerlemen bu cihazda saklanır. Kayıt olursan XP'n ortak ligde de görünür.</p>
         </div>
       </section>
     `;
@@ -553,8 +581,9 @@
       });
     }
 
-    const leagueBtn = $('#auth-league');
-    if (leagueBtn) leagueBtn.addEventListener('click', () => renderLeague());
+    const guestBtn = $('#auth-guest');
+    if (guestBtn) guestBtn.addEventListener('click', () => renderPath());
+    updateTabs();
 
     const title = $('#auth-title');
     if (title) title.focus({ preventScroll: true });
@@ -581,36 +610,6 @@
     </li>`;
   }
 
-  async function loadLeaguePreview() {
-    const box = $('#league-card-body');
-    if (!box) return;
-    const r = await api('/leaderboard');
-    if (!$('#league-card-body')) return;
-    if (!r.ok) {
-      box.innerHTML = `<p class="league-msg">${esc(r.error || 'Lig şu an yüklenemedi.')}</p>`;
-      return;
-    }
-    const players = Array.isArray(r.data.players) ? r.data.players : [];
-    if (!players.length) {
-      box.innerHTML = '<p class="league-empty">Henüz kayıtlı oyuncu yok. İlk sen ol!</p>';
-      return;
-    }
-    const top = players.slice(0, 3);
-    let own = null;
-    if (authUser) {
-      const index = players.findIndex((p) => p.username === authUser.username);
-      if (index >= 3) own = players[index];
-      else if (index === -1) {
-        const me = await api('/me');
-        if (me.ok && me.data && me.data.user) {
-          own = { rank: me.data.user.rank, username: me.data.user.username, xp: me.data.user.xp };
-        }
-      }
-    }
-    if (!$('#league-card-body')) return;
-    box.innerHTML = `<ol class="league-list">${top.map(leagueRowHtml).join('')}</ol>${own ? `<ol class="league-list">${leagueRowHtml(own)}</ol>` : ''}`;
-  }
-
   async function loadLeagueFull() {
     const box = $('#league-full');
     if (!box) return;
@@ -619,10 +618,16 @@
       auth ? api('/me') : Promise.resolve(null),
     ]);
     if (!$('#league-full')) return;
+    const note = $('#league-note');
     if (!r.ok) {
-      box.innerHTML = `<p class="league-msg">${esc(r.error || 'Lig şu an yüklenemedi.')}</p>`;
+      box.innerHTML = '';
+      if (note) {
+        note.hidden = false;
+        note.textContent = 'Sunucu bağlanmadı, kayıt şu an kapalı. Biraz sonra tekrar dene.';
+      }
       return;
     }
+    if (note) note.hidden = true;
     const players = Array.isArray(r.data.players) ? r.data.players : [];
     const totalEl = $('#league-total');
     if (totalEl) totalEl.textContent = `${Number(r.data.total) || players.length} oyuncu`;
@@ -650,13 +655,19 @@
           <h1 id="league-title" tabindex="-1">Lig</h1>
           <p class="path__lead">Kayıtlı oyuncular toplam XP'ye göre sıralanır. Yalnızca gerçek kayıtlı hesaplar listelenir.</p>
         </div>
-        <div class="league-card" style="margin-top:1.2rem">
+        ${authUser ? '' : `
+          <div class="league-actions">
+            <p class="league-note">Ligde yer almak için giriş yap veya kayıt ol. Kayıt olmadan da misafir olarak oynayabilirsin.</p>
+            <button type="button" class="btn btn--primary btn3d btn--wide" id="league-login">Giriş yap / Kayıt ol</button>
+          </div>
+        `}
+        <div class="league-card">
           <div class="league-card__head"><h2>Oyuncular</h2><span id="league-total"></span></div>
+          <p class="league-note" id="league-note" hidden></p>
           <div id="league-full"><p class="league-msg">Yükleniyor...</p></div>
         </div>
-        <div class="path__footer" style="gap:.6rem;flex-wrap:wrap">
-          <button type="button" class="btn btn--primary btn3d btn--small" id="league-refresh">Yenile</button>
-          <button type="button" class="btn btn--ghost btn3d btn--small" id="league-back">${authUser ? 'Yola dön' : 'Girişe dön'}</button>
+        <div class="path__footer">
+          <button type="button" class="btn btn--ghost btn3d btn--small" id="league-refresh">Yenile</button>
         </div>
       </section>
     `;
@@ -666,18 +677,122 @@
       if (box) box.innerHTML = '<p class="league-msg">Yükleniyor...</p>';
       loadLeagueFull();
     });
-    const back = $('#league-back');
-    if (back) back.addEventListener('click', () => {
-      if (authUser) renderPath();
-      else renderAuth('login');
-    });
+    const loginBtn = $('#league-login');
+    if (loginBtn) loginBtn.addEventListener('click', () => renderAuth('login'));
     const title = $('#league-title');
     if (title) title.focus({ preventScroll: true });
     window.scrollTo(0, 0);
+    updateTabs();
     (async () => {
       if (auth) await syncXp();
       await loadLeagueFull();
     })();
+  }
+
+  /* ---------- Shop ---------- */
+
+  const SHOP_ICONS = {
+    hearts: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7-4.5-7-9.5A4 4 0 0 1 12 8a4 4 0 0 1 7 2.5C19 15.5 12 20 12 20z"/></svg>',
+    shield: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6z"/><path d="M9 12l2.2 2.2L15.5 10"/></svg>',
+    double: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13 3L5 13h5l-1 8 8-11h-5z"/></svg>',
+    hat: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 16V5h10v11"/><path d="M4 16h16v2.5H4z"/><path d="M7 10h10"/></svg>',
+  };
+
+  function shopState(item) {
+    if (item.id === 'hearts') {
+      if (P.hearts >= MAX_HEARTS) return { label: 'Canlar dolu', disabled: true };
+      if (P.coins < item.price) return { label: `${item.price} altın`, disabled: true };
+      return { label: `${item.price} altın`, disabled: false };
+    }
+    if (item.id === 'shield') {
+      if (P.shields >= MAX_SHIELDS) return { label: 'En fazla 5', disabled: true };
+      if (P.coins < item.price) return { label: `${item.price} altın`, disabled: true };
+      return { label: `${item.price} altın`, disabled: false };
+    }
+    if (item.id === 'double') {
+      if (P.doubleXp) return { label: 'Aktif', disabled: true };
+      if (P.coins < item.price) return { label: `${item.price} altın`, disabled: true };
+      return { label: `${item.price} altın`, disabled: false };
+    }
+    if (P.hat) return { label: 'Alındı', disabled: true };
+    if (P.coins < item.price) return { label: `${item.price} altın`, disabled: true };
+    return { label: `${item.price} altın`, disabled: false };
+  }
+
+  function buyItem(id) {
+    const item = SHOP_ITEMS.find((x) => x.id === id);
+    if (!item) return;
+    const state = shopState(item);
+    if (state.disabled) return;
+    P.coins -= item.price;
+    if (id === 'hearts') {
+      P.hearts = MAX_HEARTS;
+      save();
+      renderTopbar('hearts');
+      renderShop('Canların dolduruldu!');
+      return;
+    }
+    if (id === 'shield') P.shields += 1;
+    if (id === 'double') P.doubleXp = true;
+    if (id === 'hat') P.hat = true;
+    save();
+    renderShop(`${item.title} alındı!`);
+  }
+
+  function renderShop(message = '') {
+    view = 'shop';
+    renderTopbar();
+    const rows = SHOP_ITEMS.map((item) => {
+      const state = shopState(item);
+      const owned = item.id === 'hat' && P.hat ? '<span class="shop-item__owned">Kalıcı olarak açık</span>'
+        : item.id === 'double' && P.doubleXp ? '<span class="shop-item__owned">Bir sonraki ders için açık</span>'
+          : item.id === 'shield' && P.shields > 0 ? `<span class="shop-item__owned">Elinde: ${P.shields} kalkan</span>` : '';
+      return `
+        <div class="shop-item">
+          <span class="shop-item__icon" aria-hidden="true">${SHOP_ICONS[item.id] || ''}</span>
+          <span class="shop-item__info">
+            <span class="shop-item__title">${esc(item.title)}</span>
+            <span class="shop-item__desc">${esc(item.desc)}</span>
+            ${owned}
+          </span>
+          <button type="button" class="shop-item__buy" data-buy="${item.id}" ${state.disabled ? 'disabled' : ''}>${esc(state.label)}</button>
+        </div>
+      `;
+    }).join('');
+    app.innerHTML = `
+      <section class="path" aria-labelledby="shop-title">
+        <div class="path__intro">
+          <p class="eyebrow">Mağaza</p>
+          <h1 id="shop-title" tabindex="-1">Mağaza</h1>
+          <p class="path__lead">Altınla can, seri kalkanı, çift XP ve maskot şapkası al. Ders bitirince altın kazanırsın.</p>
+          <p class="shop-coin-row"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor"/></svg>${P.coins} altın</p>
+        </div>
+        <div class="shop-list">${rows}</div>
+        <p class="shop-msg" id="shop-msg" role="status" aria-live="polite">${esc(message)}</p>
+      </section>
+    `;
+    app.querySelectorAll('[data-buy]').forEach((btn) => {
+      btn.addEventListener('click', () => buyItem(btn.dataset.buy));
+    });
+    const title = $('#shop-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+    updateTabs();
+  }
+
+  function updateTabs() {
+    const bar = $('#tabbar');
+    if (!bar) return;
+    const show = view === 'path' || view === 'shop' || view === 'league';
+    bar.hidden = !show;
+    bar.querySelectorAll('.tabbar__btn').forEach((btn) => {
+      const active = (btn.dataset.tab === 'learn' && view === 'path')
+        || (btn.dataset.tab === 'shop' && view === 'shop')
+        || (btn.dataset.tab === 'league' && view === 'league');
+      btn.classList.toggle('is-active', active);
+      if (active) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
+    });
   }
 
   /* ---------- Path screen ---------- */
@@ -687,10 +802,6 @@
   }
 
   function renderPath() {
-    if (!authUser) {
-      renderAuth('login');
-      return;
-    }
     view = 'path';
     renderTopbar();
     const next = nextLessonIndex();
@@ -727,21 +838,14 @@
           <p class="eyebrow">Türkçe · Cümleyi düzelt</p>
           <h1 id="path-title" tabindex="-1">Her Şey <span>Bir Şeyle</span> Başlar</h1>
           <div class="account">
-            <span class="account__who">Oyuncu: <strong>${esc(authUser.username)}</strong></span>
-            <span class="account__actions">
-              <button type="button" class="btn btn--ghost btn3d btn--small" id="open-league">Lig</button>
-              <button type="button" class="btn btn--ghost btn3d btn--small" id="logout-btn">Çıkış</button>
-            </span>
+            ${authUser
+              ? `<span class="account__who">Oyuncu: <strong>${esc(authUser.username)}</strong></span>
+                 <span class="account__actions"><button type="button" class="btn btn--ghost btn3d btn--small" id="logout-btn">Çıkış</button></span>`
+              : `<span class="account__who">Misafir oyuncu</span>
+                 <span class="account__actions"><button type="button" class="btn btn--ghost btn3d btn--small" id="login-btn">Giriş yap / Kayıt ol</button></span>`}
           </div>
-          <p class="path__lead">100 cümle, 10 ders. Her derste 10 cümle ve 2 ara oyun. Yaz, diz, seç ve düzelt; XP kazan.</p>
+          <p class="path__lead">100 cümle, 10 ders. Her derste 10 cümle ve 2 ara oyun. Yaz, diz, seç ve düzelt; XP ve altın kazan.</p>
         </div>
-        <section class="league-card" aria-labelledby="league-mini-title">
-          <div class="league-card__head">
-            <h2 id="league-mini-title">Lig</h2>
-            <button type="button" class="link-btn" id="league-more">Tümünü gör</button>
-          </div>
-          <div id="league-card-body"><p class="league-msg">Lig yükleniyor...</p></div>
-        </section>
         ${allDone ? `
           <div class="path__banner">
             ${mascot('cheer', 'mascot--sm')}
@@ -762,14 +866,12 @@
     if (resetBtn) resetBtn.addEventListener('click', resetAll);
     const logoutBtn = $('#logout-btn');
     if (logoutBtn) logoutBtn.addEventListener('click', doLogout);
-    const leagueBtn = $('#open-league');
-    if (leagueBtn) leagueBtn.addEventListener('click', renderLeague);
-    const leagueMore = $('#league-more');
-    if (leagueMore) leagueMore.addEventListener('click', renderLeague);
+    const loginBtn = $('#login-btn');
+    if (loginBtn) loginBtn.addEventListener('click', () => renderAuth('login'));
     const title = $('#path-title');
     if (title) title.focus({ preventScroll: true });
     window.scrollTo(0, 0);
-    loadLeaguePreview();
+    updateTabs();
   }
 
   /* ---------- Lesson session ---------- */
@@ -811,10 +913,6 @@
   }
 
   function startLesson(lessonIndex) {
-    if (!authUser) {
-      renderAuth('login');
-      return;
-    }
     if (!lessons[lessonIndex] || !lessons[lessonIndex].length) return;
     if (!P.completed[lessonIndex] && lessonIndex !== nextLessonIndex()) return;
     activeLesson = lessonIndex;
@@ -836,10 +934,6 @@
   }
 
   function goPath() {
-    if (!authUser) {
-      renderAuth('login');
-      return;
-    }
     save();
     renderPath();
   }
@@ -847,7 +941,7 @@
   function resetAll() {
     const keepXp = P.xp;
     P = defaultProgress();
-    // Ligdeki toplam XP korunur; yalnızca cihazdaki ders ilerlemesi sıfırlanır.
+    // Ligdeki toplam XP korunur; ders ilerlemesi, altın ve eşyalar sıfırlanır.
     P.xp = keepXp;
     save();
     renderTopbar();
@@ -856,6 +950,7 @@
 
   function showLesson() {
     view = 'lesson';
+    updateTabs();
     renderTopbar();
     app.innerHTML = `
       <section class="lesson" aria-label="Ders ${P.session.lesson + 1}">
@@ -1294,17 +1389,23 @@
 
   /* ---------- Answer handling ---------- */
 
+  function awardXp(base) {
+    const amount = P.doubleXp ? base * 2 : base;
+    P.xp += amount;
+    if (P.session) P.session.xpEarned += amount;
+    scheduleXpSync();
+    return amount;
+  }
+
   function answerQuestion(item, ok, reveal) {
     const session = P.session;
-    if (!authUser || !session || session.mini || feedbackState) return;
+    if (!session || session.mini || feedbackState) return;
     const entry = session.queue[session.pos];
     if (!entry) return;
 
     if (ok) {
-      P.xp += XP_SENTENCE;
-      session.xpEarned += XP_SENTENCE;
+      awardXp(XP_SENTENCE);
       if (!entry.retry) session.firstPassCorrect += 1;
-      scheduleXpSync();
     } else {
       session.queue.push(makeRetryEntry(item, entry.type));
       if (!reveal) P.hearts = Math.max(0, P.hearts - 1);
@@ -1458,11 +1559,9 @@
 
     const finishMini = (ok) => {
       if (ok) {
-        P.xp += XP_MINI;
-        if (P.session) P.session.xpEarned += XP_MINI;
+        awardXp(XP_MINI);
         save();
         renderTopbar('xp');
-        scheduleXpSync();
       }
       const feedback = $('#mini-feedback', stage);
       if (feedback) {
@@ -1609,7 +1708,13 @@
     if (P.lastDay === today) return;
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
-    P.streak = P.lastDay === dayStr(yesterday) ? P.streak + 1 : 1;
+    if (P.lastDay === dayStr(yesterday)) {
+      P.streak += 1;
+    } else if (P.lastDay && P.shields > 0) {
+      P.shields -= 1;
+    } else {
+      P.streak = 1;
+    }
     P.lastDay = today;
   }
 
@@ -1630,32 +1735,40 @@
     const wasDone = Boolean(P.completed[lessonIndex]);
     const earned = session.xpEarned;
     const correct = session.firstPassCorrect;
+    const coinsEarned = wasDone ? COIN_REPEAT : COIN_NEW;
+    const hadDouble = P.doubleXp;
     P.completed[lessonIndex] = true;
+    P.coins += coinsEarned;
+    P.doubleXp = false;
     updateStreak();
     P.session = null;
     save();
     scheduleXpSync();
-    renderTopbar();
+    renderTopbar('coins');
     const allDone = totalLessons > 0 && P.completed.slice(0, totalLessons).every(Boolean);
     if (allDone && !wasDone) {
-      showFinale(earned, correct);
+      showFinale(earned, correct, coinsEarned, hadDouble);
     } else {
-      showComplete(lessonIndex, earned, correct, allDone);
+      showComplete(lessonIndex, earned, correct, allDone, coinsEarned, hadDouble);
     }
   }
 
-  function showComplete(lessonIndex, earned, correct, allDone) {
+  function showComplete(lessonIndex, earned, correct, allDone, coinsEarned, hadDouble) {
     view = 'complete';
+    updateTabs();
+    const pct = Math.round((correct / LESSON_SIZE) * 100);
     app.innerHTML = `
       <section class="result" aria-labelledby="result-title">
-        <div class="result__confetti" aria-hidden="true">${confettiHtml(18)}</div>
+        <div class="result__confetti" aria-hidden="true">${confettiHtml(22)}</div>
         <div class="result__card">
           ${mascot('cheer', 'mascot--md')}
           <p class="eyebrow">Ders ${lessonIndex + 1} bitti</p>
           <h1 id="result-title" tabindex="-1">Ders tamamlandı!</h1>
           <p class="result__lead">${allDone ? 'Tüm dersler tamam. Yoldan tekrar oynayabilirsin.' : 'Harika iş! Sıradaki ders yolda açıldı.'}</p>
+          <div class="result__xpbox"><span>+${earned} XP</span>${hadDouble ? '<small>Çift XP</small>' : ''}</div>
           <div class="result__stats">
-            <div><strong>+${earned}</strong><span>XP kazanıldı</span></div>
+            <div class="${pct >= 70 ? 'is-ok' : 'is-wrong'}"><strong>%${pct}</strong><span>doğruluk</span></div>
+            <div class="is-xp"><strong>+${coinsEarned}</strong><span>altın</span></div>
             <div><strong>${correct} / ${LESSON_SIZE}</strong><span>ilk denemede doğru</span></div>
           </div>
           <div class="result__actions">
@@ -1671,8 +1784,10 @@
     window.scrollTo(0, 0);
   }
 
-  function showFinale(earned, correct) {
+  function showFinale(earned, correct, coinsEarned, hadDouble) {
     view = 'complete';
+    updateTabs();
+    const pct = Math.round((correct / LESSON_SIZE) * 100);
     app.innerHTML = `
       <section class="result result--finale" aria-labelledby="result-title">
         <div class="result__confetti" aria-hidden="true">${confettiHtml(30)}</div>
@@ -1680,10 +1795,11 @@
           ${mascot('cheer', 'mascot--md')}
           <p class="eyebrow">10 ders · 100 cümle</p>
           <h1 id="result-title" tabindex="-1">Tüm dersleri bitirdin!</h1>
-          <p class="result__lead">100 cümlenin hepsini düzelttin. Bu dersin: +${earned} XP, ${correct} / ${LESSON_SIZE} ilk denemede doğru.</p>
+          <p class="result__lead">100 cümlenin hepsini düzelttin. Bu dersin doğruluğu %${pct}.</p>
+          <div class="result__xpbox"><span>+${earned} XP</span>${hadDouble ? '<small>Çift XP</small>' : ''}</div>
           <div class="result__stats result__stats--three">
-            <div><strong>${P.xp}</strong><span>toplam XP</span></div>
-            <div><strong>${totalLessons} / ${totalLessons}</strong><span>ders</span></div>
+            <div class="is-xp"><strong>${P.xp}</strong><span>toplam XP</span></div>
+            <div><strong>+${coinsEarned}</strong><span>altın</span></div>
             <div><strong>${P.streak}</strong><span>günlük seri</span></div>
           </div>
           <div class="result__actions">
@@ -1704,6 +1820,7 @@
 
   function showFailed(lessonIndex) {
     view = 'fail';
+    updateTabs();
     activeLesson = lessonIndex;
     P.session = null;
     save();
@@ -1751,6 +1868,15 @@
   const brandHome = $('#brand-home');
   if (brandHome) brandHome.addEventListener('click', goPath);
 
+  document.querySelectorAll('.tabbar__btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tab = btn.dataset.tab;
+      if (tab === 'shop') renderShop();
+      else if (tab === 'league') renderLeague();
+      else goPath();
+    });
+  });
+
   async function boot() {
     app.innerHTML = '<p class="noscript">Yükleniyor...</p>';
     renderTopbar();
@@ -1774,10 +1900,6 @@
       }
     }
     renderTopbar();
-    if (!authUser) {
-      renderAuth('login');
-      return;
-    }
     if (P.session) {
       if (P.session.milestone) {
         const mini = makeMini(P.session);

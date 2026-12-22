@@ -1,259 +1,39 @@
-/* Her Şey Bir Şeyle Başlar — ÖnderSeven */
+/* Her Şey Bir Şeyle Başlar — ÖnderSeven · Duolingo tarzı ders yolu */
 (() => {
   'use strict';
 
-  const MAX_SCORE = 365;
-  const TASK_ORDER = ['sahne1', 'sahne2', 'kural1', 'kural2', 'kural3', 'sahne3'];
-  const STAR_THRESHOLDS = [140, 260, 365];
-  const SENTENCE_POINTS = 2;
-  const MINI_POINTS = 5;
+  const LESSON_COUNT = 10;
+  const LESSON_SIZE = 10;
+  const MAX_HEARTS = 5;
+  const XP_SENTENCE = 10;
+  const XP_MINI = 15;
   const MINI_EVERY = 5;
-
-  const motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-  const reduceMotion = () => motionQuery.matches;
-
-  const state = {
-    score: 0,
-    done: new Set(),
-    celebrated: false,
+  const MINI_ORDER = ['hizli-sec', 'hatayi-yakala', 'bosluk-doldur'];
+  const MINI_TITLES = {
+    'hizli-sec': 'Hızlı Seç',
+    'hatayi-yakala': 'Hatayı Yakala',
+    'bosluk-doldur': 'Boşluğu Doldur',
   };
+  const STORE_KEY = 'hsbs-duolingo-v1';
+
+  const app = document.getElementById('app');
+  const pool = Array.isArray(window.SENTENCES) ? window.SENTENCES.slice() : [];
+  const byId = new Map(pool.map((item) => [item.id, item]));
+
+  const lessons = [];
+  for (let i = 0; i < LESSON_COUNT; i += 1) {
+    lessons.push(pool.slice(i * LESSON_SIZE, (i + 1) * LESSON_SIZE));
+  }
+  const totalLessons = lessons.filter((list) => list.length > 0).length;
+
+  /* ---------- Helpers ---------- */
 
   const $ = (selector, root = document) => root.querySelector(selector);
-  const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 
-  /* ---------- Elements ---------- */
-
-  const hudScore = $('#hud-score');
-  const hudScoreWrap = $('#hud-score-wrap');
-  const hudPips = $$('.hud__pips i');
-  const tokens = $$('.phrase-token');
-  const stars = $$('.score-card__stars span');
-  const finalScore = $('#final-score');
-  const finalBar = $('#final-bar');
-  const finalMsg = $('#final-msg');
-  const scoreMeter = $('#score-meter');
-  const scoreCard = $('#oyun-sonu');
-  const resetBtn = $('#reset-game');
-
-  const progressBar = $('#progress-bar');
-  const currentNum = $('#current-num');
-  const railItems = $$('.rail__item');
-  const sections = $$('.main .section');
-  const orbA = $('.orb--a');
-  const orbB = $('.orb--b');
-  const revealEls = $$('.reveal');
-
-  let activeId = 'kapak';
-
-  /* ---------- Score and progress UI ---------- */
-
-  function scoreMessage(score) {
-    if (score >= MAX_SCORE) return 'Kusursuz! Üç kuralı da yakaladın, tüm cümleleri düzelttin.';
-    if (score >= 240) return `Çok iyi! Eksik görevleri tamamlayıp ${MAX_SCORE} puana ulaş.`;
-    if (score >= 60) return 'İyi gidiyorsun. Birkaç görev daha seni bekliyor.';
-    return 'Görevler seni bekliyor. Kaydır, dokun, puan topla.';
-  }
-
-  function updateHUD() {
-    const score = state.score;
-
-    if (hudScore) hudScore.textContent = String(score);
-    if (finalScore) finalScore.textContent = String(score);
-    if (finalBar) finalBar.style.width = `${Math.min(100, (score / MAX_SCORE) * 100)}%`;
-    if (scoreMeter) scoreMeter.setAttribute('aria-valuenow', String(score));
-    if (finalMsg) finalMsg.textContent = scoreMessage(score);
-
-    TASK_ORDER.forEach((taskId, index) => {
-      if (hudPips[index]) hudPips[index].classList.toggle('is-on', state.done.has(taskId));
-    });
-
-    tokens.forEach((token) => {
-      token.classList.toggle('is-earned', state.done.has(token.dataset.token));
-    });
-
-    stars.forEach((star, index) => {
-      star.classList.toggle('is-on', score >= STAR_THRESHOLDS[index]);
-    });
-
-    if (scoreCard) scoreCard.classList.toggle('is-perfect', score >= MAX_SCORE);
-  }
-
-  function pulseScore() {
-    if (!hudScoreWrap) return;
-    hudScoreWrap.classList.remove('is-pulsing');
-    void hudScoreWrap.offsetWidth;
-    hudScoreWrap.classList.add('is-pulsing');
-  }
-
-  function addPoints(amount, taskId, complete) {
-    state.score = Math.min(MAX_SCORE, state.score + amount);
-    if (complete) state.done.add(taskId);
-    updateHUD();
-    pulseScore();
-  }
-
-  function completeTask(taskEl) {
-    if (taskEl) taskEl.classList.add('is-done');
-  }
-
-  function feedbackFor(taskEl) {
-    return taskEl ? taskEl.querySelector('.task__feedback') : null;
-  }
-
-  function setFeedback(feedbackEl, text, tone = 'info') {
-    if (!feedbackEl) return;
-    feedbackEl.textContent = text;
-    feedbackEl.dataset.tone = tone;
-  }
-
-  function shake(el) {
-    if (!el) return;
-    if (el._shakeTimer) window.clearTimeout(el._shakeTimer);
-    el.classList.remove('is-shaking');
-    void el.offsetWidth;
-    el.classList.add('is-shaking');
-    el._shakeTimer = window.setTimeout(() => el.classList.remove('is-shaking'), 500);
-  }
-
-  /* ---------- Task handlers ---------- */
-
-  function handleWordChoice(btn) {
-    const section = btn.closest('#sahne-1');
-    if (!section) return;
-    const taskEl = section.querySelector('.task');
-    if (!taskEl || taskEl.classList.contains('is-done')) return;
-
-    const feedbackEl = feedbackFor(taskEl);
-
-    if (btn.dataset.correct === 'true') {
-      btn.classList.add('is-hit');
-      $$('.word-choice', section).forEach((word) => {
-        word.disabled = true;
-      });
-      completeTask(taskEl);
-      setFeedback(feedbackEl, 'Yakaladın! “herşey” değil, “her şey”. +10 puan.', 'ok');
-      addPoints(10, 'sahne1', true);
-    } else {
-      shake(btn);
-      setFeedback(feedbackEl, 'Bu kelime doğru. Yanlış yazılanı ara.', 'no');
-    }
-  }
-
-  function handleMatch(btn) {
-    const card = btn.closest('.comment');
-    if (!card || card.classList.contains('is-solved')) return;
-
-    const list = card.closest('.comments');
-    const section = card.closest('.section');
-    const taskEl = section ? section.querySelector('.task') : null;
-    if (!list || !taskEl) return;
-
-    const feedbackEl = feedbackFor(taskEl);
-
-    if (btn.dataset.match === card.dataset.answer) {
-      card.classList.add('is-solved');
-      $$('.chip', card).forEach((chip) => {
-        chip.disabled = true;
-      });
-      btn.classList.add('is-correct');
-      btn.disabled = true;
-
-      const solved = $$('.comment.is-solved', list).length;
-      const total = $$('.comment', list).length;
-      const finished = solved === total;
-
-      if (finished) {
-        completeTask(taskEl);
-        setFeedback(feedbackEl, 'Üç yorum da doğru eşleşti. +15 puan.', 'ok');
-        addPoints(5, 'sahne2', true);
-      } else {
-        setFeedback(feedbackEl, `${solved}/3 yorum doğru eşleşti. +5 puan.`, 'ok');
-        addPoints(5, 'sahne2', false);
-      }
-    } else {
-      shake(btn);
-      setFeedback(feedbackEl, 'Bu kural değil. Yorumdaki ipucuna dikkat et.', 'no');
-    }
-  }
-
-  function handleChallenge(btn) {
-    if (btn.classList.contains('is-wrong')) return;
-
-    const taskEl = btn.closest('.task');
-    if (!taskEl || taskEl.classList.contains('is-done')) return;
-
-    const feedbackEl = feedbackFor(taskEl);
-    const choices = $$('.choice', taskEl);
-    const points = Number(taskEl.dataset.points || 10);
-
-    if (btn.dataset.correct === 'true') {
-      btn.classList.add('is-correct');
-      choices.forEach((choice) => {
-        choice.disabled = true;
-      });
-      completeTask(taskEl);
-      setFeedback(feedbackEl, `${taskEl.dataset.ok} +${points} puan.`, 'ok');
-      addPoints(points, taskEl.dataset.task, true);
-    } else {
-      btn.classList.add('is-wrong');
-      shake(btn);
-      setFeedback(feedbackEl, taskEl.dataset.no, 'no');
-    }
-  }
-
-  function handleFix(btn) {
-    if (btn.classList.contains('is-confirmed')) return;
-
-    const section = btn.closest('#sahne-3');
-    if (!section) return;
-    const taskEl = section.querySelector('.task');
-    if (!taskEl) return;
-
-    const feedbackEl = feedbackFor(taskEl);
-    const phoneWrap = section.querySelector('.phone-wrap');
-
-    btn.classList.add('is-confirmed');
-    btn.disabled = true;
-    btn.setAttribute('aria-pressed', 'true');
-
-    const confirmed = $$('.fix-choice.is-confirmed', section).length;
-    const total = $$('.fix-choice', section).length;
-
-    if (confirmed === total) {
-      completeTask(taskEl);
-      if (phoneWrap) phoneWrap.classList.add('is-done');
-      setFeedback(feedbackEl, 'Üç düzeltme de yerinde. Gönderi düzeldi. +15 puan.', 'ok');
-      addPoints(5, 'sahne3', true);
-    } else {
-      setFeedback(feedbackEl, `“${btn.dataset.label}” doğrulandı. +5 puan.`, 'ok');
-      addPoints(5, 'sahne3', false);
-    }
-  }
-
-  /* ---------- Yanlış cümleyi düzelt oyunu ---------- */
-
-  const fixSection = $('#yanlis-cumle');
-  const fixStage = $('#fg-stage');
-  const fixProgressEl = $('#fg-progress');
-  const fixBarEl = $('#fg-bar');
-  const sentencePool = Array.isArray(window.SENTENCES) ? window.SENTENCES.slice() : [];
-
-  const fix = {
-    deck: [],
-    pos: 0,
-    answered: 0,
-    seen: [],
-    miniSolved: 0,
-    miniOrder: ['hizli-sec', 'hatayi-yakala', 'bosluk-doldur'],
-    miniIndex: 0,
-  };
-
-  function normalizeAnswer(text) {
-    return String(text || '')
-      .toLocaleLowerCase('tr')
-      .replace(/[\p{P}\p{S}]/gu, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
+  function esc(text) {
+    return String(text).replace(/[&<>"']/g, (ch) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    }[ch]));
   }
 
   function shuffle(list) {
@@ -265,17 +45,21 @@
     return arr;
   }
 
-  function esc(text) {
-    return String(text).replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+  function normalizeAnswer(text) {
+    return String(text || '')
+      .toLocaleLowerCase('tr')
+      .replace(/[\p{P}\p{S}]/gu, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
   }
 
   function wordsOf(sentence) {
     return String(sentence).trim().split(/\s+/);
   }
 
-  function singleDiff(sentence) {
-    const wrongWords = wordsOf(sentence.wrong);
-    const correctWords = wordsOf(sentence.correct);
+  function singleDiff(item) {
+    const wrongWords = wordsOf(item.wrong);
+    const correctWords = wordsOf(item.correct);
     if (wrongWords.length !== correctWords.length) return null;
     const diffs = [];
     for (let i = 0; i < wrongWords.length; i += 1) {
@@ -285,634 +69,854 @@
     return { index: diffs[0], wrongWords, correctWords };
   }
 
-  function updateFixProgress() {
-    const total = sentencePool.length || 100;
-    if (fixProgressEl) fixProgressEl.textContent = `${fix.answered} / ${total}`;
-    if (fixBarEl) fixBarEl.style.width = `${total ? (fix.answered / total) * 100 : 0}%`;
+  function dayStr(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
   }
 
-  function resetSentenceGame() {
-    fix.deck = shuffle(sentencePool);
-    fix.pos = 0;
-    fix.answered = 0;
-    fix.seen = [];
-    fix.miniSolved = 0;
-    fix.miniIndex = 0;
-    updateFixProgress();
-    if (fixStage) renderSentence();
+  function mascot(mood = 'happy', extraClass = '') {
+    const mouth = mood === 'sad'
+      ? '<path d="M31 58c5-5 13-5 18 0" fill="none" stroke="#0B2A20" stroke-width="3" stroke-linecap="round"/>'
+      : mood === 'cheer'
+        ? '<path d="M29 52c5 10 17 10 22 0Z" fill="#0B2A20"/>'
+        : mood === 'calm'
+          ? '<path d="M33 55h14" fill="none" stroke="#0B2A20" stroke-width="3" stroke-linecap="round"/>'
+          : '<path d="M30 52c5 6 15 6 20 0" fill="none" stroke="#0B2A20" stroke-width="3" stroke-linecap="round"/>';
+    const brows = mood === 'sad'
+      ? '<path d="M22 39l11-3M58 39l-11-3" fill="none" stroke="#0B2A20" stroke-width="2.6" stroke-linecap="round"/>'
+      : '';
+    const arms = mood === 'cheer'
+      ? '<path d="M13 48 3 36M67 48l10-12" fill="none" stroke="#8FCBA6" stroke-width="5" stroke-linecap="round"/>'
+      : '';
+    return `
+      <svg class="mascot ${extraClass}" viewBox="0 0 80 84" aria-hidden="true" focusable="false">
+        ${arms}
+        <path d="M40 5C57 14 68 29 68 46c0 17-12 31-28 31S12 63 12 46C12 29 23 14 40 5Z" fill="#8FCBA6"/>
+        <path d="M40 10c6 12 9 24 9 36 0 11-3 21-9 28" fill="none" stroke="#5FA879" stroke-width="2.6" stroke-linecap="round"/>
+        <circle cx="30" cy="44" r="8.5" fill="#F2EFE6"/>
+        <circle cx="50" cy="44" r="8.5" fill="#F2EFE6"/>
+        <circle cx="31" cy="45" r="4.2" fill="#0B2A20"/>
+        <circle cx="49" cy="45" r="4.2" fill="#0B2A20"/>
+        <circle cx="32.5" cy="43.2" r="1.4" fill="#F2EFE6"/>
+        <circle cx="50.5" cy="43.2" r="1.4" fill="#F2EFE6"/>
+        <circle cx="21" cy="54" r="3.4" fill="#E88F8F" opacity="0.55"/>
+        <circle cx="59" cy="54" r="3.4" fill="#E88F8F" opacity="0.55"/>
+        ${brows}
+        ${mouth}
+      </svg>
+    `;
   }
 
-  function renderSentence(focusInput) {
-    if (!fixStage) return;
-    if (!sentencePool.length || !fix.deck.length) {
-      fixStage.innerHTML = '<p class="fg-msg">Cümle havuzu yüklenemedi.</p>';
+  function lockSvg() {
+    return '<svg class="node__lock" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="10" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10V7.5a4 4 0 0 1 8 0V10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>';
+  }
+
+  /* ---------- Progress store ---------- */
+
+  function defaultProgress() {
+    return {
+      v: 1,
+      completed: Array(LESSON_COUNT).fill(false),
+      xp: 0,
+      hearts: MAX_HEARTS,
+      streak: 0,
+      lastDay: null,
+      session: null,
+    };
+  }
+
+  function sanitizeSession(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const lesson = Number(raw.lesson);
+    if (!Number.isInteger(lesson) || lesson < 0 || lesson >= totalLessons) return null;
+    if (!Array.isArray(raw.queue) || !raw.queue.length) return null;
+    const queue = [];
+    for (const entry of raw.queue) {
+      if (!entry || !byId.has(Number(entry.id))) return null;
+      queue.push({ id: Number(entry.id), retry: Boolean(entry.retry) });
+    }
+    const pos = Number(raw.pos);
+    if (!Number.isInteger(pos) || pos < 0 || pos > queue.length) return null;
+    let mini = null;
+    if (raw.mini && typeof raw.mini === 'object' && MINI_ORDER.includes(raw.mini.type) && byId.has(Number(raw.mini.itemId))) {
+      mini = { type: raw.mini.type, itemId: Number(raw.mini.itemId) };
+    }
+    const milestoneNum = Number(raw.milestone);
+    const milestone = Number.isInteger(milestoneNum) && milestoneNum > 0 && milestoneNum % MINI_EVERY === 0 ? milestoneNum : null;
+    return {
+      lesson,
+      queue,
+      pos,
+      firstPassDone: Number.isFinite(Number(raw.firstPassDone)) ? Math.max(0, Math.min(LESSON_SIZE, Number(raw.firstPassDone))) : 0,
+      firstPassCorrect: Number.isFinite(Number(raw.firstPassCorrect)) ? Math.max(0, Math.min(LESSON_SIZE, Number(raw.firstPassCorrect))) : 0,
+      xpEarned: Number.isFinite(Number(raw.xpEarned)) ? Math.max(0, Number(raw.xpEarned)) : 0,
+      milestone,
+      mini,
+    };
+  }
+
+  function loadProgress() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (!raw || typeof raw !== 'object' || raw.v !== 1) return defaultProgress();
+      const base = defaultProgress();
+      const progress = { ...base };
+      progress.completed = Array.from({ length: LESSON_COUNT }, (_, i) => Boolean(Array.isArray(raw.completed) && raw.completed[i]));
+      progress.xp = Number.isFinite(Number(raw.xp)) ? Math.max(0, Math.floor(Number(raw.xp))) : 0;
+      progress.hearts = Number.isFinite(Number(raw.hearts)) ? Math.max(0, Math.min(MAX_HEARTS, Math.floor(Number(raw.hearts)))) : MAX_HEARTS;
+      progress.streak = Number.isFinite(Number(raw.streak)) ? Math.max(0, Math.floor(Number(raw.streak))) : 0;
+      progress.lastDay = typeof raw.lastDay === 'string' ? raw.lastDay : null;
+      progress.session = sanitizeSession(raw.session);
+      return progress;
+    } catch (error) {
+      return defaultProgress();
+    }
+  }
+
+  let P = loadProgress();
+
+  function save() {
+    try {
+      localStorage.setItem(STORE_KEY, JSON.stringify(P));
+    } catch (error) {
+      /* Depolama kapalıysa oyun yine çalışır. */
+    }
+  }
+
+  /* ---------- Top bar ---------- */
+
+  function renderTopbar(pulse) {
+    const heartsEl = $('#stat-hearts');
+    if (heartsEl) {
+      heartsEl.innerHTML = Array.from({ length: MAX_HEARTS }, (_, i) => `<span class="heart ${i < P.hearts ? 'is-on' : ''}" aria-hidden="true">♥</span>`).join('');
+      heartsEl.setAttribute('aria-label', `Can: ${P.hearts} / ${MAX_HEARTS}`);
+      if (pulse === 'hearts') pulseEl(heartsEl);
+    }
+    const streakEl = $('#stat-streak');
+    if (streakEl) {
+      streakEl.innerHTML = `<span class="stat__icon" aria-hidden="true">🔥</span>${P.streak}`;
+      streakEl.setAttribute('aria-label', `Günlük seri: ${P.streak} gün`);
+    }
+    const xpEl = $('#stat-xp');
+    if (xpEl) {
+      xpEl.innerHTML = `<span class="stat__icon" aria-hidden="true">⚡</span>${P.xp} XP`;
+      xpEl.setAttribute('aria-label', `Toplam XP: ${P.xp}`);
+      if (pulse === 'xp') pulseEl(xpEl);
+    }
+    const bar = $('#overall-bar');
+    if (bar) {
+      const done = P.completed.filter(Boolean).length;
+      bar.style.width = `${totalLessons ? (done / totalLessons) * 100 : 0}%`;
+    }
+  }
+
+  function pulseEl(el) {
+    el.classList.remove('is-pulsing');
+    void el.offsetWidth;
+    el.classList.add('is-pulsing');
+  }
+
+  /* ---------- Path screen ---------- */
+
+  function nextLessonIndex() {
+    return P.completed.findIndex((done) => !done);
+  }
+
+  function renderPath() {
+    view = 'path';
+    renderTopbar();
+    const next = nextLessonIndex();
+    const allDone = next === -1;
+    const resume = P.session;
+    const rows = lessons.map((list, i) => {
+      if (!list.length) return '';
+      const done = P.completed[i];
+      const current = i === next;
+      const locked = !done && !current;
+      const state = done ? 'node--done' : current ? 'node--current' : 'node--locked';
+      const resuming = current && resume && resume.lesson === i;
+      const status = done ? ', tamamlandı' : current ? (resuming ? ', devam ediyor' : ', sıradaki ders') : ', kilitli';
+      const inner = done
+        ? '✓'
+        : current
+          ? String(i + 1)
+          : lockSvg();
+      const cta = current ? `<span class="node__cta" aria-hidden="true">${resuming ? 'DEVAM ET' : 'BAŞLA'}</span>` : '';
+      return `
+        <li class="path__row">
+          <button type="button" class="node ${state}" data-lesson="${i}" ${locked ? 'disabled' : ''} aria-label="Ders ${i + 1}${status}">
+            ${cta}
+            <span class="node__circle" aria-hidden="true">${inner}</span>
+            <span class="node__label" aria-hidden="true">Ders ${i + 1}</span>
+          </button>
+        </li>
+      `;
+    }).join('');
+
+    app.innerHTML = `
+      <section class="path" aria-labelledby="path-title">
+        <div class="path__intro">
+          <p class="eyebrow">Türkçe · Yanlış cümleyi düzelt</p>
+          <h1 id="path-title" tabindex="-1">Her Şey <span>Bir Şeyle</span> Başlar</h1>
+          <p class="path__meta">Rumuz: <strong>ÖnderSeven</strong></p>
+          <p class="path__lead">100 cümle, 10 ders. Her derste 10 cümle ve 2 ara oyun. Cümleyi düzelt, XP kazan.</p>
+        </div>
+        ${allDone ? `
+          <div class="path__banner">
+            ${mascot('cheer', 'mascot--sm')}
+            <p><strong>Tüm dersleri bitirdin!</strong><span>10 ders, 100 cümle · ${P.xp} XP · ${P.streak} günlük seri</span></p>
+          </div>
+        ` : ''}
+        <ol class="path__list" aria-label="Ders yolu">${rows}</ol>
+        <div class="path__footer">
+          <button type="button" class="btn btn--ghost btn3d btn--small" id="reset-all">Baştan başla</button>
+        </div>
+      </section>
+    `;
+
+    app.querySelectorAll('.node').forEach((node) => {
+      node.addEventListener('click', () => startLesson(Number(node.dataset.lesson)));
+    });
+    const resetBtn = $('#reset-all');
+    if (resetBtn) resetBtn.addEventListener('click', resetAll);
+    window.scrollTo(0, 0);
+  }
+
+  /* ---------- Lesson session ---------- */
+
+  let view = 'path';
+  let activeLesson = 0;
+  let feedbackState = null;
+
+  function newSession(lessonIndex) {
+    return {
+      lesson: lessonIndex,
+      queue: shuffle(lessons[lessonIndex]).map((item) => ({ id: item.id, retry: false })),
+      pos: 0,
+      firstPassDone: 0,
+      firstPassCorrect: 0,
+      xpEarned: 0,
+      milestone: null,
+      mini: null,
+    };
+  }
+
+  function startLesson(lessonIndex) {
+    if (!lessons[lessonIndex] || !lessons[lessonIndex].length) return;
+    if (!P.completed[lessonIndex] && lessonIndex !== nextLessonIndex()) return;
+    activeLesson = lessonIndex;
+    if (P.hearts <= 0) {
+      P.session = null;
+      save();
+      showFailed(lessonIndex);
       return;
     }
-    if (fix.pos >= fix.deck.length) {
-      renderFinish();
+    if (!P.session || P.session.lesson !== lessonIndex) {
+      P.session = newSession(lessonIndex);
+    } else if (P.session.milestone) {
+      const mini = makeMini(P.session);
+      P.session.milestone = null;
+      if (mini) P.session.mini = mini;
+    }
+    save();
+    showLesson();
+  }
+
+  function goPath() {
+    P.session = P.session || null;
+    save();
+    renderPath();
+  }
+
+  function resetAll() {
+    P = defaultProgress();
+    save();
+    renderTopbar();
+    renderPath();
+  }
+
+  function showLesson() {
+    view = 'lesson';
+    renderTopbar();
+    app.innerHTML = `
+      <section class="lesson" aria-label="Ders ${P.session.lesson + 1}">
+        <div class="lesson__bar">
+          <button type="button" class="icon-btn" id="lesson-close" aria-label="Dersten çık, yola dön">✕</button>
+          <div class="lesson__track" id="lesson-track" role="progressbar" aria-label="Ders ilerlemesi" aria-valuemin="0" aria-valuemax="10" aria-valuenow="0"><span id="lesson-bar"></span></div>
+          <span class="lesson__count" id="lesson-count"></span>
+        </div>
+        <div class="stage" id="stage"></div>
+        <div class="sheet" id="sheet" role="status" aria-live="polite" hidden></div>
+      </section>
+    `;
+    const closeBtn = $('#lesson-close');
+    if (closeBtn) closeBtn.addEventListener('click', goPath);
+    renderStage();
+    window.scrollTo(0, 0);
+  }
+
+  function updateLessonBar() {
+    const session = P.session;
+    if (!session) return;
+    const len = session.queue.length;
+    const remaining = Math.max(0, len - session.pos);
+    const track = $('#lesson-track');
+    const bar = $('#lesson-bar');
+    const count = $('#lesson-count');
+    if (track) {
+      track.setAttribute('aria-valuemax', String(len));
+      track.setAttribute('aria-valuenow', String(session.pos));
+      track.setAttribute('aria-label', session.mini ? 'Ara oyun' : `Ders ilerlemesi: ${remaining} soru kaldı`);
+    }
+    if (bar) bar.style.width = `${len ? (session.pos / len) * 100 : 0}%`;
+    if (count) count.textContent = session.mini ? 'Ara oyun' : `Soru ${Math.min(session.pos + 1, len)} / ${len}`;
+  }
+
+  function renderStage() {
+    const session = P.session;
+    const stage = $('#stage');
+    const sheet = $('#sheet');
+    if (!session || !stage) {
+      renderPath();
       return;
     }
+    feedbackState = null;
+    if (sheet) {
+      sheet.hidden = true;
+      sheet.innerHTML = '';
+    }
+    updateLessonBar();
+    if (session.mini) {
+      renderMini();
+      return;
+    }
+    if (session.pos >= session.queue.length) {
+      completeLesson(session);
+      return;
+    }
+    renderQuestion();
+  }
 
-    fixStage.dataset.state = 'play';
-    delete fixStage.dataset.solved;
+  /* ---------- Question ---------- */
 
-    const item = fix.deck[fix.pos];
-    fixStage.innerHTML = `
-      <div class="fg-card fg-card--play">
-        <p class="fg-label"><span>CÜMLE <strong>${fix.pos + 1}</strong> / ${fix.deck.length}</span></p>
-        <p class="fg-wrong"><span class="sr-only">Yanlış cümle: </span>${esc(item.wrong)}</p>
-        <form class="fg-form" id="fg-form" novalidate>
-          <label class="fg-label" for="fg-input">DOĞRUSUNU YAZ</label>
-          <input class="fg-input" id="fg-input" name="answer" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Doğru cümleyi yaz...">
-          <div class="fg-actions">
-            <button type="submit" class="fg-btn fg-btn--primary" id="fg-check">Kontrol et</button>
-            <button type="button" class="fg-btn" id="fg-reveal">Doğrusunu göster</button>
+  function renderQuestion() {
+    const session = P.session;
+    const stage = $('#stage');
+    const entry = session.queue[session.pos];
+    const item = entry ? byId.get(entry.id) : null;
+    if (!item || !stage) {
+      renderPath();
+      return;
+    }
+    updateLessonBar();
+    stage.innerHTML = `
+      <div class="qcard">
+        <p class="qcard__label"><span>Ders ${session.lesson + 1} · Yanlış cümleyi düzelt</span><span class="xp-chip">+${XP_SENTENCE} XP</span></p>
+        ${entry.retry ? '<p class="qcard__retry">Tekrar sorulan cümle</p>' : ''}
+        <p class="qcard__sentence"><span class="sr-only">Yanlış cümle: </span>${esc(item.wrong)}</p>
+        <form class="answer" id="answer-form" novalidate>
+          <label class="answer__label" for="answer-input">Doğrusunu yaz</label>
+          <input class="answer__input" id="answer-input" name="answer" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Doğru cümleyi yaz...">
+          <p class="answer__msg" id="answer-msg" role="status" aria-live="polite"></p>
+          <p class="qcard__hint">Büyük/küçük harf, boşluk ve noktalama farkı önemli değil.</p>
+          <div class="answer__actions">
+            <button type="submit" class="btn btn--primary btn3d btn--wide" id="check-btn">Kontrol Et</button>
+            <button type="button" class="btn btn--ghost btn3d btn--small btn--wide" id="reveal-btn">Doğrusunu göster (XP yok)</button>
           </div>
         </form>
-        <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Büyük küçük harf, boşluk ve noktalama farkı hoş görülür.</p>
-        <div class="fg-answer" hidden></div>
-        <div class="fg-next" hidden></div>
       </div>
     `;
 
-    const form = $('#fg-form', fixStage);
-    const input = $('#fg-input', fixStage);
-    const revealBtn = $('#fg-reveal', fixStage);
+    const form = $('#answer-form', stage);
+    const input = $('#answer-input', stage);
+    const revealBtn = $('#reveal-btn', stage);
+    const msg = $('#answer-msg', stage);
 
     if (form) {
       form.addEventListener('submit', (event) => {
         event.preventDefault();
-        checkSentence(item);
+        if (!input) return;
+        if (!input.value.trim()) {
+          if (msg) msg.textContent = 'Önce doğru cümleyi yaz.';
+          shake(input);
+          return;
+        }
+        const ok = normalizeAnswer(input.value) === normalizeAnswer(item.correct);
+        answerQuestion(item, ok, false);
       });
     }
-    if (revealBtn) revealBtn.addEventListener('click', () => revealSentence(item));
-    if (focusInput && input) input.focus({ preventScroll: true });
+    if (revealBtn) revealBtn.addEventListener('click', () => answerQuestion(item, false, true));
+    if (input) input.focus({ preventScroll: true });
   }
 
-  function checkSentence(item) {
-    if (!fixStage || fixStage.dataset.state !== 'play') return;
-    const input = $('#fg-input', fixStage);
-    const feedback = $('.fg-feedback', fixStage);
-    if (!input) return;
+  function answerQuestion(item, ok, reveal) {
+    const session = P.session;
+    if (!session || session.mini || feedbackState) return;
+    const entry = session.queue[session.pos];
+    if (!entry) return;
 
-    if (!input.value.trim()) {
-      setFeedback(feedback, 'Önce doğru cümleyi yaz.', 'no');
-      shake(input);
+    if (ok) {
+      P.xp += XP_SENTENCE;
+      session.xpEarned += XP_SENTENCE;
+      if (!entry.retry) session.firstPassCorrect += 1;
+    } else {
+      session.queue.push({ id: item.id, retry: true });
+      if (!reveal) P.hearts = Math.max(0, P.hearts - 1);
+    }
+    if (!entry.retry) {
+      session.firstPassDone += 1;
+      if (session.firstPassDone % MINI_EVERY === 0) session.milestone = session.firstPassDone;
+    }
+    session.pos += 1;
+    save();
+    renderTopbar(reveal ? undefined : (ok ? 'xp' : 'hearts'));
+    feedbackState = { ok, reveal, item };
+    showSheet(feedbackState);
+  }
+
+  function showSheet(state) {
+    const sheet = $('#sheet');
+    if (!sheet) return;
+    const { ok, reveal, item } = state;
+    sheet.hidden = false;
+    sheet.className = `sheet ${ok ? 'sheet--ok' : 'sheet--no'}`;
+
+    let title = 'Doğru!';
+    let badge = `<span class="sheet__xp">+${XP_SENTENCE} XP</span>`;
+    let note = 'Harika, devam et!';
+    let mood = 'happy';
+    if (!ok && reveal) {
+      title = 'Doğrusu gösterildi';
+      badge = '<span class="sheet__lose">XP yok</span>';
+      note = 'Bu cümle dersin sonunda tekrar sorulacak.';
+      mood = 'calm';
+    } else if (!ok) {
+      title = 'Yanlış';
+      badge = '<span class="sheet__lose">-1 can</span>';
+      note = P.hearts <= 0
+        ? 'Canların bitti. Devam et ve canlarını yenile.'
+        : 'Bu cümle dersin sonunda tekrar sorulacak.';
+      mood = 'sad';
+    }
+
+    sheet.innerHTML = `
+      <div class="sheet__inner">
+        <div class="sheet__content">
+          ${mascot(mood, 'mascot--sm')}
+          <div class="sheet__text">
+            <p class="sheet__title">${title} ${badge}</p>
+            <p class="sheet__detail">${esc(item.rule)}</p>
+            ${ok ? '' : `<p class="sheet__answer">Doğrusu: <strong>${esc(item.correct)}</strong></p>`}
+            <p class="sheet__note">${note}</p>
+          </div>
+        </div>
+        <button type="button" class="btn btn3d btn--sheet" id="sheet-next">Devam</button>
+      </div>
+    `;
+    const nextBtn = $('#sheet-next', sheet);
+    if (nextBtn) {
+      nextBtn.addEventListener('click', onSheetNext);
+      nextBtn.focus({ preventScroll: true });
+    }
+  }
+
+  function onSheetNext() {
+    const session = P.session;
+    const state = feedbackState;
+    if (!session || !state) return;
+    if (!state.ok && !state.reveal && P.hearts <= 0) {
+      P.session = null;
+      save();
+      showFailed(session.lesson);
       return;
     }
-
-    if (normalizeAnswer(input.value) === normalizeAnswer(item.correct)) {
-      input.classList.add('is-correct');
-      finishSentence(item, true);
-    } else {
-      setFeedback(feedback, 'Tam değil. Tekrar dene ya da “Doğrusunu göster”e bas.', 'no');
-      shake(input);
-      input.select();
+    if (session.milestone) {
+      const mini = makeMini(session);
+      session.milestone = null;
+      if (mini) {
+        session.mini = mini;
+        save();
+        renderStage();
+        return;
+      }
     }
+    save();
+    renderStage();
   }
 
-  function finishSentence(item, solved) {
-    if (!fixStage) return;
-    fixStage.dataset.state = 'answered';
+  /* ---------- Mini games ---------- */
 
-    const input = $('#fg-input', fixStage);
-    const checkBtn = $('#fg-check', fixStage);
-    const revealBtn = $('#fg-reveal', fixStage);
-    const feedback = $('.fg-feedback', fixStage);
-    const answerBox = $('.fg-answer', fixStage);
-    const nextBox = $('.fg-next', fixStage);
-
-    if (input) input.disabled = true;
-    if (checkBtn) checkBtn.disabled = true;
-    if (revealBtn) revealBtn.disabled = true;
-
-    fix.answered = Math.min(fix.deck.length, fix.answered + 1);
-    fix.seen.push(item);
-    updateFixProgress();
-
-    if (solved) {
-      setFeedback(feedback, `Doğru! +${SENTENCE_POINTS} puan.`, 'ok');
-      addPoints(SENTENCE_POINTS, null, false);
-    } else {
-      if (input) input.value = item.correct;
-      setFeedback(feedback, 'Doğrusu aşağıda. Bu cümle puan getirmez.', 'info');
+  function recentItems(session) {
+    const ids = [];
+    for (let i = Math.min(session.pos, session.queue.length) - 1; i >= 0 && ids.length < MINI_EVERY; i -= 1) {
+      const id = session.queue[i].id;
+      if (!ids.includes(id)) ids.push(id);
     }
+    const items = ids.map((id) => byId.get(id)).filter(Boolean);
+    return items.length ? items : lessons[session.lesson].slice();
+  }
 
-    if (answerBox) {
-      answerBox.hidden = false;
-      answerBox.innerHTML = `
-        <p class="fg-answer__row"><span class="fg-answer__tag">Doğrusu</span><strong>${esc(item.correct)}</strong></p>
-        <p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>
-      `;
+  function makeMini(session) {
+    const base = recentItems(session);
+    if (!base.length) return null;
+    const step = Math.max(1, Math.floor((session.milestone || session.firstPassDone) / MINI_EVERY));
+    const wanted = MINI_ORDER[((session.lesson * 2) + (step - 1)) % MINI_ORDER.length];
+    if (wanted !== 'hizli-sec') {
+      const answered = [];
+      for (let i = 0; i < Math.min(session.pos, session.queue.length); i += 1) {
+        const item = byId.get(session.queue[i].id);
+        if (item && !answered.includes(item)) answered.push(item);
+      }
+      const eligible = base.filter((item) => singleDiff(item));
+      const earlier = answered.filter((item) => singleDiff(item));
+      const fromLesson = lessons[session.lesson].filter((item) => singleDiff(item));
+      const pool = eligible.length ? eligible : (earlier.length ? earlier : fromLesson);
+      if (pool.length) return { type: wanted, itemId: shuffle(pool)[0].id };
     }
-
-    if (nextBox) {
-      nextBox.hidden = false;
-      const isMiniNext = fix.answered < fix.deck.length && fix.answered % MINI_EVERY === 0;
-      nextBox.innerHTML = `<button type="button" class="fg-btn fg-btn--primary" id="fg-next-btn">${isMiniNext ? 'Mini oyunu aç' : 'Sonraki cümle'} <span aria-hidden="true">→</span></button>`;
-      const nextBtn = $('#fg-next-btn', nextBox);
-      if (nextBtn) nextBtn.addEventListener('click', () => nextStep());
-    }
-  }
-
-  function revealSentence(item) {
-    if (!fixStage || fixStage.dataset.state !== 'play') return;
-    finishSentence(item, false);
-  }
-
-  function nextStep() {
-    if (fix.pos + 1 >= fix.deck.length) {
-      fix.pos = fix.deck.length;
-      renderFinish();
-      return;
-    }
-    fix.pos += 1;
-    if (fix.answered > 0 && fix.answered % MINI_EVERY === 0) {
-      renderMini();
-    } else {
-      renderSentence(true);
-    }
-  }
-
-  function miniHeader(type) {
-    const titles = {
-      'hizli-sec': 'HIZLI SEÇ',
-      'hatayi-yakala': 'HATAYI YAKALA',
-      'bosluk-doldur': 'BOŞLUĞU DOLDUR',
-    };
-    return `<p class="fg-label fg-label--mini"><span>ARA OYUN · ${titles[type]}</span><span class="fg-pts">+${MINI_POINTS} puan</span></p>`;
-  }
-
-  function pickEligible(recent) {
-    const recentEligible = recent.filter((item) => singleDiff(item));
-    if (recentEligible.length) return shuffle(recentEligible)[0];
-    const seenEligible = fix.seen.filter((item) => singleDiff(item));
-    if (seenEligible.length) return shuffle(seenEligible)[0];
-    return null;
-  }
-
-  function finishMini(stage, item) {
-    fix.miniSolved += 1;
-    const feedback = $('.fg-feedback', stage);
-    const answerBox = $('.fg-answer', stage);
-    const nextBox = $('.fg-next', stage);
-
-    setFeedback(feedback, `Ara oyun tamam! +${MINI_POINTS} puan.`, 'ok');
-    addPoints(MINI_POINTS, null, false);
-
-    if (answerBox) {
-      answerBox.hidden = false;
-      answerBox.innerHTML = `<p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>`;
-    }
-    if (nextBox) {
-      nextBox.hidden = false;
-      nextBox.innerHTML = '<button type="button" class="fg-btn fg-btn--primary" id="fg-mini-next">Devam et <span aria-hidden="true">→</span></button>';
-      const btn = $('#fg-mini-next', nextBox);
-      if (btn) btn.addEventListener('click', () => renderSentence(true));
-    }
-  }
-
-  function buildQuickPick(recent) {
-    if (!recent.length) return null;
-    const item = shuffle(recent)[0];
-    const options = shuffle([
-      { text: item.correct, ok: true },
-      { text: item.wrong, ok: false },
-    ]);
-    return {
-      mount(stage) {
-        stage.dataset.state = 'mini';
-        stage.dataset.solved = '0';
-        stage.innerHTML = `
-          <div class="fg-card fg-card--mini">
-            ${miniHeader('hizli-sec')}
-            <p class="fg-prompt">Doğru yazımı hızlıca seç.</p>
-            <div class="fg-options" role="group" aria-label="Doğru yazımı seç">
-              ${options.map((opt) => `<button type="button" class="fg-option" data-ok="${opt.ok ? '1' : '0'}">${esc(opt.text)}</button>`).join('')}
-            </div>
-            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">İki cümleden biri doğru.</p>
-            <div class="fg-answer" hidden></div>
-            <div class="fg-next" hidden></div>
-          </div>
-        `;
-        const feedback = $('.fg-feedback', stage);
-        $$('.fg-option', stage).forEach((btn) => {
-          btn.addEventListener('click', () => {
-            if (stage.dataset.solved === '1') return;
-            if (btn.dataset.ok === '1') {
-              stage.dataset.solved = '1';
-              btn.classList.add('is-correct');
-              $$('.fg-option', stage).forEach((other) => {
-                other.disabled = true;
-                if (other !== btn) other.classList.add('is-muted');
-              });
-              finishMini(stage, item);
-            } else {
-              btn.classList.add('is-wrong');
-              btn.disabled = true;
-              shake(btn);
-              setFeedback(feedback, 'Bu yanlış yazım. Diğerini dene.', 'no');
-            }
-          });
-        });
-      },
-    };
-  }
-
-  function buildCatchError(recent) {
-    const item = pickEligible(recent);
-    if (!item) return null;
-    const diff = singleDiff(item);
-    return {
-      mount(stage) {
-        stage.dataset.state = 'mini';
-        stage.dataset.solved = '0';
-        stage.innerHTML = `
-          <div class="fg-card fg-card--mini">
-            ${miniHeader('hatayi-yakala')}
-            <p class="fg-prompt">Yanlış yazılan kelimeye dokun.</p>
-            <p class="fg-sentence">${diff.wrongWords.map((word, index) => `<button type="button" class="fg-word" data-index="${index}">${esc(word)}</button>`).join(' ')}</p>
-            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Cümlede tek bir kelime yanlış.</p>
-            <div class="fg-answer" hidden></div>
-            <div class="fg-next" hidden></div>
-          </div>
-        `;
-        const feedback = $('.fg-feedback', stage);
-        $$('.fg-word', stage).forEach((btn) => {
-          btn.addEventListener('click', () => {
-            if (stage.dataset.solved === '1') return;
-            if (Number(btn.dataset.index) === diff.index) {
-              stage.dataset.solved = '1';
-              btn.classList.add('is-hit');
-              $$('.fg-word', stage).forEach((other) => { other.disabled = true; });
-              finishMini(stage, item);
-            } else {
-              btn.classList.add('is-wrong');
-              btn.disabled = true;
-              shake(btn);
-              setFeedback(feedback, 'Bu kelime doğru. Yanlış olanı ara.', 'no');
-            }
-          });
-        });
-      },
-    };
-  }
-
-  function buildFillBlank(recent) {
-    const item = pickEligible(recent);
-    if (!item) return null;
-    const diff = singleDiff(item);
-    const target = diff.correctWords[diff.index];
-    const displayWords = diff.correctWords.map((word, index) => (index === diff.index ? '_____' : esc(word)));
-    return {
-      mount(stage) {
-        stage.dataset.state = 'mini';
-        stage.dataset.solved = '0';
-        stage.innerHTML = `
-          <div class="fg-card fg-card--mini">
-            ${miniHeader('bosluk-doldur')}
-            <p class="fg-prompt">Boşluğa doğru kelimeyi yaz.</p>
-            <p class="fg-sentence fg-sentence--blank">${displayWords.join(' ')}</p>
-            <p class="fg-hint">Yanlış hâli: <span>${esc(item.wrong)}</span></p>
-            <form class="fg-form" id="fg-mini-form" novalidate>
-              <label class="sr-only" for="fg-mini-input">Boşluğa gelecek kelime</label>
-              <input class="fg-input" id="fg-mini-input" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" placeholder="Kelimeyi yaz...">
-              <div class="fg-actions">
-                <button type="submit" class="fg-btn fg-btn--primary">Kontrol et</button>
-                <button type="button" class="fg-btn" data-action="reveal">Göster</button>
-              </div>
-            </form>
-            <p class="fg-feedback" role="status" aria-live="polite" data-tone="info">Büyük küçük harf ve noktalama farkı hoş görülür.</p>
-            <div class="fg-answer" hidden></div>
-            <div class="fg-next" hidden></div>
-          </div>
-        `;
-        const form = $('#fg-mini-form', stage);
-        const input = $('#fg-mini-input', stage);
-        const feedback = $('.fg-feedback', stage);
-        const revealBtn = $('[data-action="reveal"]', stage);
-
-        const reveal = () => {
-          if (stage.dataset.solved === '1') return;
-          stage.dataset.solved = '1';
-          if (input) {
-            input.value = target;
-            input.disabled = true;
-          }
-          $$('.fg-btn', stage).forEach((btn) => { btn.disabled = true; });
-          setFeedback(feedback, 'Boşluğun doğrusu yukarıda. Bu ara oyun puan getirmez.', 'info');
-          const answerBox = $('.fg-answer', stage);
-          if (answerBox) {
-            answerBox.hidden = false;
-            answerBox.innerHTML = `<p class="fg-rule"><span class="fg-answer__tag">Kural</span><span>${esc(item.rule)}</span></p>`;
-          }
-          const nextBox = $('.fg-next', stage);
-          if (nextBox) {
-            nextBox.hidden = false;
-            nextBox.innerHTML = '<button type="button" class="fg-btn fg-btn--primary" id="fg-mini-next">Devam et <span aria-hidden="true">→</span></button>';
-            const btn = $('#fg-mini-next', nextBox);
-            if (btn) btn.addEventListener('click', () => renderSentence(true));
-          }
-        };
-
-        if (form) {
-          form.addEventListener('submit', (event) => {
-            event.preventDefault();
-            if (stage.dataset.solved === '1' || !input) return;
-            if (!input.value.trim()) {
-              setFeedback(feedback, 'Önce kelimeyi yaz.', 'no');
-              shake(input);
-              return;
-            }
-            if (normalizeAnswer(input.value) === normalizeAnswer(target)) {
-              stage.dataset.solved = '1';
-              input.classList.add('is-correct');
-              input.disabled = true;
-              $$('.fg-btn', stage).forEach((btn) => { btn.disabled = true; });
-              finishMini(stage, item);
-            } else {
-              setFeedback(feedback, 'Tam değil. Tekrar dene ya da “Göster”e bas.', 'no');
-              shake(input);
-              input.select();
-            }
-          });
-        }
-        if (revealBtn) revealBtn.addEventListener('click', reveal);
-        if (input) input.focus({ preventScroll: true });
-      },
-    };
+    return { type: 'hizli-sec', itemId: shuffle(base)[0].id };
   }
 
   function renderMini() {
-    if (!fixStage) return;
-    const recent = fix.seen.slice(-MINI_EVERY);
-    const type = fix.miniOrder[fix.miniIndex % fix.miniOrder.length];
-    fix.miniIndex += 1;
-
-    let challenge = null;
-    if (type === 'hizli-sec') {
-      challenge = buildQuickPick(recent);
-    } else if (type === 'hatayi-yakala') {
-      challenge = buildCatchError(recent);
-    } else {
-      challenge = buildFillBlank(recent);
-    }
-    if (!challenge) challenge = buildQuickPick(recent);
-    if (!challenge) {
-      renderSentence(true);
+    const session = P.session;
+    const mini = session.mini;
+    const item = mini ? byId.get(mini.itemId) : null;
+    const stage = $('#stage');
+    if (!mini || !item || !stage) {
+      if (session) {
+        session.mini = null;
+        save();
+      }
+      renderStage();
       return;
     }
-    challenge.mount(fixStage);
-  }
 
-  function renderFinish() {
-    if (!fixStage) return;
-    fixStage.dataset.state = 'finished';
-    delete fixStage.dataset.solved;
-    fixStage.innerHTML = `
-      <div class="fg-card fg-card--finish">
-        <p class="fg-label fg-label--mini"><span>HAVUZ BİTTİ</span><span class="fg-pts">${fix.deck.length} cümle</span></p>
-        <p class="fg-prompt">Tüm cümleler geldi.</p>
-        <p class="fg-finish-text">${fix.miniSolved} ara oyun tamamladın. Havuzu yenileyince 100 cümle yeniden karıştırılır ve baştan gelir.</p>
-        <button type="button" class="fg-btn fg-btn--primary" id="fg-restart">Havuzu yenile ve baştan başla</button>
+    stage.innerHTML = `
+      <div class="qcard qcard--mini">
+        <p class="qcard__label"><span>Ara oyun · ${MINI_TITLES[mini.type]}</span><span class="xp-chip">+${XP_MINI} XP</span></p>
+        <div id="mini-body"></div>
+        <div class="mini__feedback" id="mini-feedback" role="status" aria-live="polite"></div>
+        <button type="button" class="btn btn--primary btn3d btn--wide" id="mini-next" hidden>Devam</button>
       </div>
     `;
-    const btn = $('#fg-restart', fixStage);
-    if (btn) {
-      btn.addEventListener('click', () => {
-        resetSentenceGame();
-        const input = $('#fg-input', fixStage);
-        if (input) input.focus({ preventScroll: true });
+
+    const body = $('#mini-body', stage);
+    const nextBtn = $('#mini-next', stage);
+    if (nextBtn) {
+      nextBtn.addEventListener('click', () => {
+        if (!P.session) return;
+        P.session.mini = null;
+        save();
+        renderStage();
       });
     }
-  }
 
-  if (fixStage && fixSection && sentencePool.length) {
-    resetSentenceGame();
-  }
-
-  document.addEventListener('click', (event) => {
-    const target = event.target instanceof Element ? event.target.closest('button') : null;
-    if (!target || target.disabled) return;
-
-    if (target.classList.contains('word-choice')) {
-      handleWordChoice(target);
-    } else if (target.classList.contains('chip')) {
-      handleMatch(target);
-    } else if (target.classList.contains('choice')) {
-      handleChallenge(target);
-    } else if (target.classList.contains('fix-choice')) {
-      handleFix(target);
-    }
-  });
-
-  /* ---------- Reset ---------- */
-
-  function resetGame() {
-    state.score = 0;
-    state.done.clear();
-    state.celebrated = false;
-
-    $$('.task').forEach((taskEl) => {
-      taskEl.classList.remove('is-done');
-      const feedbackEl = taskEl.querySelector('.task__feedback');
-      if (feedbackEl) {
-        feedbackEl.textContent = feedbackEl.dataset.initial || '';
-        feedbackEl.dataset.tone = 'info';
+    const finishMini = (ok) => {
+      if (ok) {
+        P.xp += XP_MINI;
+        if (P.session) P.session.xpEarned += XP_MINI;
+        save();
+        renderTopbar('xp');
       }
-    });
+      const feedback = $('#mini-feedback', stage);
+      if (feedback) {
+        feedback.className = `mini__feedback is-show ${ok ? 'is-ok' : 'is-no'}`;
+        feedback.innerHTML = `<strong>${ok ? `Doğru! +${XP_MINI} XP` : 'Bu sefer olmadı, XP yok.'}</strong><span>${esc(item.rule)}</span>`;
+      }
+      if (nextBtn) {
+        nextBtn.hidden = false;
+        nextBtn.focus({ preventScroll: true });
+      }
+    };
 
-    $$('.word-choice').forEach((btn) => {
-      btn.disabled = false;
-      btn.classList.remove('is-hit', 'is-shaking');
-    });
-
-    $$('.comment').forEach((card) => card.classList.remove('is-solved'));
-    $$('.comment .chip').forEach((btn) => {
-      btn.disabled = false;
-      btn.classList.remove('is-correct', 'is-shaking');
-    });
-
-    $$('.task .choice').forEach((btn) => {
-      btn.disabled = false;
-      btn.classList.remove('is-correct', 'is-wrong', 'is-shaking');
-    });
-
-    $$('.fix-choice').forEach((btn) => {
-      btn.disabled = false;
-      btn.classList.remove('is-confirmed', 'is-shaking');
-      btn.setAttribute('aria-pressed', 'false');
-    });
-
-    $$('.phone-wrap').forEach((wrap) => wrap.classList.remove('is-done'));
-
-    if (scoreCard) {
-      scoreCard.classList.remove('is-celebrating');
-      $$('.spark', scoreCard).forEach((spark) => spark.remove());
-    }
-
-    if (hudScoreWrap) hudScoreWrap.classList.remove('is-pulsing');
-
-    resetSentenceGame();
-
-    updateHUD();
-
-    if (resetBtn) resetBtn.blur();
-
-    window.scrollTo({ top: 0, behavior: reduceMotion() ? 'auto' : 'smooth' });
-
-    const coverTitle = $('#kapak-baslik');
-    if (coverTitle) coverTitle.focus({ preventScroll: true });
-  }
-
-  if (resetBtn) resetBtn.addEventListener('click', resetGame);
-
-  /* ---------- Reveal on scroll ---------- */
-
-  if ('IntersectionObserver' in window && !reduceMotion()) {
-    const revealObserver = new IntersectionObserver(
-      (entries, observer) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) {
-            entry.target.classList.add('in-view');
-            observer.unobserve(entry.target);
-          }
+    if (mini.type === 'hizli-sec') {
+      const options = shuffle([
+        { text: item.correct, ok: true },
+        { text: item.wrong, ok: false },
+      ]);
+      body.innerHTML = `
+        <p class="qcard__sentence qcard__sentence--prompt">Doğru yazımı hızlıca seç.</p>
+        <div class="mini__options" role="group" aria-label="Doğru yazımı seç" style="margin-top: .7rem;">
+          ${options.map((opt) => `<button type="button" class="mini-option" data-ok="${opt.ok ? '1' : '0'}">${esc(opt.text)}</button>`).join('')}
+        </div>
+      `;
+      let solved = false;
+      const buttons = Array.from(body.querySelectorAll('.mini-option'));
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (solved) return;
+          solved = true;
+          const ok = btn.dataset.ok === '1';
+          buttons.forEach((other) => {
+            other.disabled = true;
+            if (other === btn) {
+              other.classList.add(ok ? 'is-correct' : 'is-wrong');
+            } else if (ok) {
+              other.classList.add('is-muted');
+            } else {
+              other.classList.add('is-correct');
+            }
+          });
+          finishMini(ok);
         });
-      },
-      { rootMargin: '0px 0px -6% 0px', threshold: 0.08 }
-    );
-
-    revealEls.forEach((el) => revealObserver.observe(el));
-  } else {
-    revealEls.forEach((el) => el.classList.add('in-view'));
-  }
-
-  /* ---------- Final celebration ---------- */
-
-  const finaleSection = $('#son-soz');
-
-  function celebrate() {
-    if (state.celebrated || state.score < MAX_SCORE || reduceMotion() || !scoreCard) return;
-    state.celebrated = true;
-
-    const palette = ['#8FCBA6', '#E7B27A', '#F2EFE6', '#B9D3C4'];
-    scoreCard.classList.add('is-celebrating');
-
-    for (let i = 0; i < 18; i += 1) {
-      const spark = document.createElement('span');
-      spark.className = 'spark';
-      const angle = (Math.PI * 2 * i) / 18 + (i % 3) * 0.16;
-      const distance = 46 + (i % 5) * 10;
-      spark.style.setProperty('--dx', `${(Math.cos(angle) * distance).toFixed(1)}px`);
-      spark.style.setProperty('--dy', `${(Math.sin(angle) * distance - 10).toFixed(1)}px`);
-      spark.style.setProperty('--rot', `${(i * 47) % 360}deg`);
-      spark.style.setProperty('--spark-color', palette[i % palette.length]);
-      spark.style.animationDelay = `${(i % 6) * 35}ms`;
-      scoreCard.appendChild(spark);
+      });
+      return;
     }
 
-    window.setTimeout(() => {
-      scoreCard.classList.remove('is-celebrating');
-      $$('.spark', scoreCard).forEach((spark) => spark.remove());
-    }, 1500);
-  }
+    const diff = singleDiff(item);
+    if (!diff) {
+      session.mini = { type: 'hizli-sec', itemId: item.id };
+      save();
+      renderMini();
+      return;
+    }
 
-  if ('IntersectionObserver' in window && finaleSection && scoreCard) {
-    const finaleObserver = new IntersectionObserver(
-      (entries) => {
-        entries.forEach((entry) => {
-          if (entry.isIntersecting) celebrate();
+    if (mini.type === 'hatayi-yakala') {
+      body.innerHTML = `
+        <p class="qcard__sentence qcard__sentence--prompt">Yanlış yazılan kelimeye dokun.</p>
+        <div class="mini-words" role="group" aria-label="Cümledeki kelimeler" style="margin-top: .7rem;">
+          ${diff.wrongWords.map((word, index) => `<button type="button" class="mini-word" data-index="${index}">${esc(word)}</button>`).join('')}
+        </div>
+      `;
+      let solved = false;
+      const buttons = Array.from(body.querySelectorAll('.mini-word'));
+      buttons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          if (solved) return;
+          solved = true;
+          const index = Number(btn.dataset.index);
+          const ok = index === diff.index;
+          buttons.forEach((other) => {
+            other.disabled = true;
+            other.classList.add('is-muted');
+            if (Number(other.dataset.index) === diff.index) {
+              other.classList.remove('is-muted');
+              other.classList.add('is-hit');
+            }
+          });
+          if (!ok) btn.classList.add('is-wrong');
+          finishMini(ok);
         });
-      },
-      { threshold: 0.35 }
-    );
-    finaleObserver.observe(scoreCard);
-  }
-
-  /* ---------- Scroll progress, active section and orb drift ---------- */
-
-  let ticking = false;
-
-  function setActiveSection(id) {
-    const index = sections.findIndex((section) => section.id === id);
-    if (index === -1) return;
-
-    activeId = id;
-
-    if (currentNum) currentNum.textContent = String(index + 1).padStart(2, '0');
-
-    railItems.forEach((item) => {
-      const isActive = item.getAttribute('href') === `#${id}`;
-      item.classList.toggle('is-active', isActive);
-      if (isActive) {
-        item.setAttribute('aria-current', 'step');
-      } else {
-        item.removeAttribute('aria-current');
-      }
-    });
-  }
-
-  function updateActiveSection() {
-    if (!sections.length) return;
-
-    const marker = window.innerHeight * 0.5;
-    let current = sections[0];
-
-    for (const section of sections) {
-      const rect = section.getBoundingClientRect();
-      if (rect.top <= marker && rect.bottom > marker) {
-        current = section;
-        break;
-      }
+      });
+      return;
     }
 
-    const atBottom = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
-    if (atBottom) current = sections[sections.length - 1];
-
-    if (current && current.id !== activeId) setActiveSection(current.id);
+    /* bosluk-doldur */
+    const targetFull = diff.correctWords[diff.index];
+    const target = targetFull.replace(/[.,!?;:…"]+$/u, '');
+    const blankWords = diff.correctWords.map((word, index) => (index === diff.index
+      ? '<span class="mini-blank" aria-label="boşluk"></span>'
+      : esc(word)));
+    body.innerHTML = `
+      <p class="qcard__sentence qcard__sentence--prompt">Boşluğa doğru kelimeyi yaz.</p>
+      <p class="mini-sentence" style="margin-top: .7rem;">${blankWords.join(' ')}</p>
+      <p class="qcard__hint">Yanlış hâli: <span style="color: var(--warn); font-weight: 700;">${esc(item.wrong)}</span></p>
+      <form class="answer" id="mini-form" novalidate style="margin-top: .7rem;">
+        <label class="sr-only" for="mini-input">Boşluğa gelecek kelime</label>
+        <input class="answer__input" id="mini-input" type="text" autocomplete="off" autocapitalize="sentences" spellcheck="false" enterkeyhint="done" placeholder="Kelimeyi yaz...">
+        <p class="answer__msg" id="mini-msg" role="status" aria-live="polite"></p>
+        <div class="answer__actions">
+          <button type="submit" class="btn btn--primary btn3d btn--wide" id="mini-check">Kontrol Et</button>
+        </div>
+      </form>
+    `;
+    const form = $('#mini-form', body);
+    const input = $('#mini-input', body);
+    const msg = $('#mini-msg', body);
+    const checkBtn = $('#mini-check', body);
+    let solved = false;
+    if (form) {
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        if (solved || !input) return;
+        if (!input.value.trim()) {
+          if (msg) msg.textContent = 'Önce kelimeyi yaz.';
+          shake(input);
+          return;
+        }
+        solved = true;
+        const ok = normalizeAnswer(input.value) === normalizeAnswer(target);
+        input.disabled = true;
+        if (checkBtn) checkBtn.disabled = true;
+        input.classList.toggle('is-correct', ok);
+        if (!ok) {
+          input.value = target;
+          input.classList.add('is-correct');
+        }
+        finishMini(ok);
+      });
+    }
+    if (input) input.focus({ preventScroll: true });
   }
 
-  function updateScroll() {
-    ticking = false;
+  function shake(el) {
+    if (!el) return;
+    el.classList.remove('is-shaking');
+    void el.offsetWidth;
+    el.classList.add('is-shaking');
+    window.setTimeout(() => el.classList.remove('is-shaking'), 450);
+  }
 
-    const doc = document.documentElement;
-    const maxScroll = Math.max(1, doc.scrollHeight - window.innerHeight);
-    const progress = Math.min(1, Math.max(0, window.scrollY / maxScroll));
+  /* ---------- Completion ---------- */
 
-    if (progressBar) progressBar.style.transform = `scaleX(${progress})`;
+  function updateStreak() {
+    const today = dayStr();
+    if (P.lastDay === today) return;
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    P.streak = P.lastDay === dayStr(yesterday) ? P.streak + 1 : 1;
+    P.lastDay = today;
+  }
 
-    if (!reduceMotion()) {
-      if (orbA) orbA.style.transform = `translate3d(0, ${(window.scrollY * 0.035).toFixed(1)}px, 0)`;
-      if (orbB) orbB.style.transform = `translate3d(0, ${(-window.scrollY * 0.025).toFixed(1)}px, 0)`;
+  function confettiHtml(count) {
+    const colors = ['#8FCBA6', '#58CC02', '#F2EFE6', '#FFD86B', '#FF9F68', '#B9D3C4'];
+    let html = '';
+    for (let i = 0; i < count; i += 1) {
+      const x = Math.round((i + 0.5) * (100 / count));
+      const delay = ((i * 37) % 100) / 40;
+      const color = colors[i % colors.length];
+      html += `<span class="confetti" style="--x:${x}%;--d:${delay}s;--c:${color};"></span>`;
+    }
+    return html;
+  }
+
+  function completeLesson(session) {
+    const lessonIndex = session.lesson;
+    const wasDone = Boolean(P.completed[lessonIndex]);
+    const earned = session.xpEarned;
+    const correct = session.firstPassCorrect;
+    P.completed[lessonIndex] = true;
+    updateStreak();
+    P.session = null;
+    save();
+    renderTopbar();
+    const allDone = totalLessons > 0 && P.completed.slice(0, totalLessons).every(Boolean);
+    if (allDone && !wasDone) {
+      showFinale(earned, correct);
     } else {
-      if (orbA) orbA.style.transform = '';
-      if (orbB) orbB.style.transform = '';
+      showComplete(lessonIndex, earned, correct, allDone);
     }
-
-    updateActiveSection();
   }
 
-  function requestScrollUpdate() {
-    if (ticking) return;
-    ticking = true;
-    window.requestAnimationFrame(updateScroll);
+  function showComplete(lessonIndex, earned, correct, allDone) {
+    view = 'complete';
+    app.innerHTML = `
+      <section class="result" aria-labelledby="result-title">
+        <div class="result__confetti" aria-hidden="true">${confettiHtml(18)}</div>
+        <div class="result__card">
+          ${mascot('cheer', 'mascot--md')}
+          <p class="eyebrow">Ders ${lessonIndex + 1} bitti</p>
+          <h1 id="result-title" tabindex="-1">Ders tamamlandı!</h1>
+          <p class="result__lead">${allDone ? 'Tüm dersler tamam. Yoldan tekrar oynayabilirsin.' : 'Harika iş! Sıradaki ders yolda açıldı.'}</p>
+          <div class="result__stats">
+            <div><strong>+${earned}</strong><span>XP kazanıldı</span></div>
+            <div><strong>${correct} / ${LESSON_SIZE}</strong><span>ilk denemede doğru</span></div>
+          </div>
+          <div class="result__actions">
+            <button type="button" class="btn btn--primary btn3d btn--wide" id="result-continue">Devam</button>
+          </div>
+        </div>
+      </section>
+    `;
+    const btn = $('#result-continue');
+    if (btn) btn.addEventListener('click', goPath);
+    const title = $('#result-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
 
-  window.addEventListener('scroll', requestScrollUpdate, { passive: true });
-  window.addEventListener('resize', requestScrollUpdate, { passive: true });
+  function showFinale(earned, correct) {
+    view = 'complete';
+    app.innerHTML = `
+      <section class="result result--finale" aria-labelledby="result-title">
+        <div class="result__confetti" aria-hidden="true">${confettiHtml(30)}</div>
+        <div class="result__card">
+          ${mascot('cheer', 'mascot--md')}
+          <p class="eyebrow">10 ders · 100 cümle</p>
+          <h1 id="result-title" tabindex="-1">Tüm dersleri bitirdin!</h1>
+          <p class="result__lead">100 cümlenin hepsini düzelttin. Bu dersin: +${earned} XP, ${correct} / ${LESSON_SIZE} ilk denemede doğru.</p>
+          <div class="result__stats result__stats--three">
+            <div><strong>${P.xp}</strong><span>toplam XP</span></div>
+            <div><strong>${totalLessons} / ${totalLessons}</strong><span>ders</span></div>
+            <div><strong>${P.streak}</strong><span>günlük seri</span></div>
+          </div>
+          <div class="result__actions">
+            <button type="button" class="btn btn--primary btn3d btn--wide" id="finale-restart">Baştan başla</button>
+            <button type="button" class="btn btn--ghost btn3d btn--small btn--wide" id="finale-back">Yola dön</button>
+          </div>
+        </div>
+      </section>
+    `;
+    const restart = $('#finale-restart');
+    if (restart) restart.addEventListener('click', resetAll);
+    const back = $('#finale-back');
+    if (back) back.addEventListener('click', goPath);
+    const title = $('#result-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
 
-  if (typeof motionQuery.addEventListener === 'function') {
-    motionQuery.addEventListener('change', () => {
-      if (reduceMotion()) {
-        revealEls.forEach((el) => el.classList.add('in-view'));
-      }
-      requestScrollUpdate();
-    });
+  function showFailed(lessonIndex) {
+    view = 'fail';
+    activeLesson = lessonIndex;
+    P.session = null;
+    save();
+    renderTopbar();
+    app.innerHTML = `
+      <section class="result" aria-labelledby="result-title">
+        <div class="result__card">
+          ${mascot('sad', 'mascot--md')}
+          <p class="eyebrow">Ders ${lessonIndex + 1}</p>
+          <h1 id="result-title" tabindex="-1">Canların bitti!</h1>
+          <p class="result__lead">Bu derste canların tükendi. Canlarını yenile ve dersi baştan dene.</p>
+          <div class="result__actions">
+            <button type="button" class="btn btn--primary btn3d btn--wide" id="refill-retry">Canları yenile ve tekrar dene</button>
+            <button type="button" class="btn btn--ghost btn3d btn--small btn--wide" id="plain-retry" ${P.hearts <= 0 ? 'disabled' : ''}>Tekrar dene (${P.hearts} can)</button>
+            <button type="button" class="link-btn" id="fail-back">Yola dön</button>
+          </div>
+        </div>
+      </section>
+    `;
+    const refill = $('#refill-retry');
+    if (refill) {
+      refill.addEventListener('click', () => {
+        P.hearts = MAX_HEARTS;
+        save();
+        renderTopbar('hearts');
+        startLesson(lessonIndex);
+      });
+    }
+    const plain = $('#plain-retry');
+    if (plain) plain.addEventListener('click', () => startLesson(lessonIndex));
+    const back = $('#fail-back');
+    if (back) back.addEventListener('click', goPath);
+    const title = $('#result-title');
+    if (title) title.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
   }
 
   /* ---------- Start ---------- */
 
-  updateHUD();
-  updateActiveSection();
-  updateScroll();
+  if (!pool.length || !totalLessons) {
+    app.innerHTML = '<p class="noscript">Cümle havuzu yüklenemedi. Sayfayı yenile.</p>';
+    return;
+  }
+
+  const brandHome = $('#brand-home');
+  if (brandHome) brandHome.addEventListener('click', goPath);
+
+  renderTopbar();
+  if (P.session) {
+    if (P.session.milestone) {
+      const mini = makeMini(P.session);
+      P.session.milestone = null;
+      if (mini) P.session.mini = mini;
+      save();
+    }
+    activeLesson = P.session.lesson;
+    showLesson();
+  } else {
+    renderPath();
+  }
 })();

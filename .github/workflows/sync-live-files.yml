@@ -1,0 +1,33 @@
+name: sync-live-files
+
+on:
+  push:
+    paths:
+      - '.github/workflows/sync-live-files.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch live files
+        run: |
+          base="https://her-sey-bir-seyle-baslar-57htd7.freebuff.site"
+          for f in index.html styles.css script.js; do
+            curl -fsSL "$base/$f" -o "$f"
+          done
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html styles.css script.js
+          if git diff --cached --quiet; then
+            echo "no changes"
+          else
+            git commit -m "Canlı siteyle eşitle: index.html, styles.css, script.js"
+            git push
+          fi

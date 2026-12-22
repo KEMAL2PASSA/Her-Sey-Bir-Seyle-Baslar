@@ -1,22 +1,36 @@
 # Her Şey Bir Şeyle Başlar
 
-Sosyal medyada Türkçe yazım üzerine, kaydırarak ilerleyen tek sayfalık mini oyun. Rumuz: **ÖnderSeven**.
+Türkçe yazım pratik oyunu. 100 yanlış cümleyi düzeltirsin: yaz, kelimeleri diz, doğru mu diye karar ver, hatayı bul, boşluğu doldur ve doğru cümleyi seç.
 
-Hikâye üç dil unsurunu anlatır:
+## Oyun
 
-- **her şey** — “her” ve “şey” her zaman ayrı yazılır.
-- **bir şey** — Konuşurken “bi” deriz, yazarken “bir şey” yazarız.
-- **göz ardı etmek** — Deyimdir, ayrı yazılır. Anlamı: bir şeyi önemsememek, dikkate almamak.
+- 100 cümle, 10 ders (her derste 10 cümle).
+- Ders içinde karışık etkinlik türleri: doğrusunu yaz, kelimeleri diz, doğru mu?, hatayı bul ve düzelt, boşluğu doldur, doğru cümleyi seç.
+- Her 5 cümlede bir ara oyun (hızlı seç, hatayı yakala, boşluğu doldur) ve bonus XP.
+- 5 can, günlük seri, toplam XP, ders yolu ve cihazda ilerleme kaydı.
+- Yanlış yapılan cümle dersin sonunda tekrar sorulur.
 
-Sitede 9 bölüm ve 6 mini görev vardır. Görevleri tamamladıkça puan toplarsın (en fazla 70 puan).
+## Kayıt ve lig
 
-## Canlı site
+Ortak kayıt ve lig, sitenin kendi sunucusunda (Cloudflare Worker + D1) çalışır. Ayrı bir hesap veya API anahtarı gerekmez.
 
-https://kemal2passa.github.io/Her-Sey-Bir-Seyle-Baslar/
+- Kullanıcı adı ve şifreyle kayıt, giriş, çıkış.
+- Lig tablosu tüm kayıtlı oyuncuları toplam XP'ye göre sıralar. Bot veya sahte kullanıcı yoktur.
+
+API uçları (sitedeki Worker): `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/me`, `POST /api/xp`, `GET /api/leaderboard`.
+
+## Adresler
+
+- Canlı site: https://her-sey-bir-seyle-baslar-57htd7.freebuff.site
+- GitHub Pages: https://kemal2passa.github.io/Her-Sey-Bir-Seyle-Baslar/
+
+GitHub Pages statik olduğu için kayıt ve lig isteklerini canlı sitedeki API'ye gönderir.
 
 ## Dosyalar
 
-- `index.html` — Sayfa yapısı ve içerik
-- `styles.css` — Tasarım ve animasyonlar
-- `script.js` — Mini görevler, puan ve ilerleme
-- `favicon.svg` — Site simgesi
+- `index.html` — sayfa yapısı
+- `styles.css` — tasarım
+- `script.js` — oyun, kayıt ve lig arayüzü
+- `sentences.js` — 100 cümle ve kuralları
+- `favicon.svg` — site simgesi
+- `worker.js` — (canlı sitede) statik dosyalar ve kayıt/lig API'si

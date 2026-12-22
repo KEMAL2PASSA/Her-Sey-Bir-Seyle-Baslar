@@ -1,5 +1,5 @@
-/* Her Şey Bir Şeyle Başlar — ÖnderSeven
-   Yanlış cümleyi düzelt: 100 cümlelik havuz. */
+/* Her Şey Bir Şeyle Başlar
+   100 cümlelik havuz. */
 window.SENTENCES = [
  {
   "id": 1,

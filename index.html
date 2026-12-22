@@ -4,9 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Her Şey Bir Şeyle Başlar — Türkçe Cümle Düzeltme Oyunu</title>
-  <meta name="description" content="Her Şey Bir Şeyle Başlar: 100 cümlelik Türkçe yazım ve düzeltme oyunu. 10 ders, farklı etkinlik türleri, can, seri, XP ve ortak lig.">
-  <meta name="theme-color" content="#0B2A20">
+  <meta name="description" content="Her Şey Bir Şeyle Başlar: 100 cümlelik Türkçe yazım ve düzeltme oyunu. 10 ders, farklı etkinlik türleri, can, seri, XP, altın, mağaza ve lig.">
+  <meta name="theme-color" content="#000000">
   <link rel="icon" href="./favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="./styles.css">
   <script src="./sentences.js" defer></script>
   <script src="./script.js" defer></script>
@@ -18,7 +21,7 @@
     <div class="topbar__inner">
       <button class="brand" id="brand-home" type="button" aria-label="Her Şey Bir Şeyle Başlar, yola dön">
         <span class="brand__mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" focusable="false"><path d="M5 12.6l4.6 4.6L19 7.4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <svg viewBox="0 0 24 24" width="20" height="20" focusable="false"><path d="M5 12.6l4.6 4.6L19 7.4" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
         </span>
         <span class="brand__text">
           <strong>Her Şey Bir Şeyle Başlar</strong>
@@ -29,6 +32,7 @@
         <div class="stat stat--hearts" id="stat-hearts" role="img" aria-label="Can: 5 / 5"></div>
         <div class="stat stat--streak" id="stat-streak" role="img" aria-label="Günlük seri: 0 gün"></div>
         <div class="stat stat--xp" id="stat-xp" role="img" aria-label="Toplam XP: 0"></div>
+        <div class="stat stat--coins" id="stat-coins" role="img" aria-label="Altın: 0"></div>
       </div>
     </div>
     <div class="topbar__bar" aria-hidden="true"><span id="overall-bar"></span></div>
@@ -39,5 +43,20 @@
       <p class="noscript">Bu oyun için JavaScript gerekli.</p>
     </noscript>
   </main>
+
+  <nav class="tabbar" id="tabbar" aria-label="Ana sekmeler" hidden>
+    <button type="button" class="tabbar__btn" data-tab="learn">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5z"/><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20v3H6.5A2.5 2.5 0 0 1 4 20.5z"/></svg>
+      <span>Öğren</span>
+    </button>
+    <button type="button" class="tabbar__btn" data-tab="shop">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5.5 8h13l1.2 12.5h-15.4z"/><path d="M9 8a3 3 0 0 1 6 0"/></svg>
+      <span>Mağaza</span>
+    </button>
+    <button type="button" class="tabbar__btn" data-tab="league">
+      <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M8 4h8v5a4 4 0 0 1-8 0z"/><path d="M8 6H5a3 3 0 0 0 3 5M16 6h3a3 3 0 0 1-3 5"/><path d="M12 13v4M9 20h6"/></svg>
+      <span>Lig</span>
+    </button>
+  </nav>
 </body>
 </html>

@@ -1,4 +1,4 @@
-/* Her Şey Bir Şeyle Başlar — ÖnderSeven · Duolingo tarzı ders yolu */
+/* Her Şey Bir Şeyle Başlar · Türkçe cümle düzeltme oyunu */
 
 :root {
   color-scheme: dark;
@@ -12,9 +12,12 @@
   --green-deep: #3F9A00;
   --green-ink: #0B2A20;
   --ok-bg: #1B5E3F;
-  --no-bg: #732B2B;
-  --warn: #E7B27A;
-  --red: #FF6B6B;
+  --amber: #E8B56A;
+  --amber-soft: #F4D7A6;
+  --amber-deep: #A9752C;
+  --amber-ink: #2A1F0C;
+  --warn: #E8B56A;
+  --no-bg: #3D2F16;
   --gutter: clamp(1rem, 4.5vw, 1.5rem);
   --column: 40rem;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
@@ -151,9 +154,11 @@ button {
   border-radius: 50%;
   background: rgba(143, 203, 166, 0.16);
   color: var(--accent);
-  font-size: 1rem;
-  font-weight: 700;
   line-height: 1;
+}
+
+.brand__mark svg {
+  display: block;
 }
 
 .brand__text {
@@ -209,7 +214,7 @@ button {
 }
 
 .heart.is-on {
-  color: var(--red);
+  color: #F2B96B;
 }
 
 .stat__icon {
@@ -419,19 +424,125 @@ button {
   color: var(--accent);
 }
 
-.path__meta {
-  color: var(--muted);
-  font-size: 0.86rem;
-}
-
-.path__meta strong {
-  color: var(--text);
-}
-
 .path__lead {
   max-width: 28rem;
   color: var(--muted);
   font-size: 0.94rem;
+  line-height: 1.45;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem 0.6rem;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.account__who {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.35rem 0.7rem;
+  border: 1px solid rgba(143, 203, 166, 0.22);
+  border-radius: 999px;
+  background: rgba(23, 64, 47, 0.7);
+  color: var(--muted);
+  font-size: 0.82rem;
+  line-height: 1.3;
+}
+
+.account__who strong {
+  color: var(--text);
+}
+
+.account__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.league-card {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 1.1rem;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid rgba(143, 203, 166, 0.2);
+  border-radius: 1.2rem;
+  background: rgba(23, 64, 47, 0.62);
+}
+
+.league-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.league-card__head h2 {
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.league-card__head span {
+  color: var(--muted);
+  font-size: 0.74rem;
+}
+
+.league-list {
+  display: grid;
+  gap: 0.3rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.league-row {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.42rem 0.6rem;
+  border-radius: 0.7rem;
+  background: rgba(11, 42, 32, 0.45);
+  font-size: 0.86rem;
+  line-height: 1.3;
+}
+
+.league-row.is-me {
+  background: rgba(88, 204, 2, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(88, 204, 2, 0.35);
+}
+
+.league-rank {
+  flex: 0 0 auto;
+  min-width: 1.9rem;
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.league-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.league-xp {
+  flex: 0 0 auto;
+  color: #FFD86B;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.league-empty,
+.league-msg {
+  color: var(--muted);
+  font-size: 0.84rem;
   line-height: 1.45;
 }
 
@@ -605,6 +716,93 @@ button {
   margin-top: 1.4rem;
 }
 
+/* ---------- Auth screen ---------- */
+
+.auth {
+  display: grid;
+  place-items: center;
+  width: min(100% - 2 * var(--gutter), 34rem);
+  min-height: 70vh;
+  margin-inline: auto;
+  padding: 1.6rem 0 3rem;
+}
+
+.auth__card {
+  display: grid;
+  gap: 0.65rem;
+  justify-items: center;
+  width: 100%;
+  padding: clamp(1.3rem, 5vw, 2rem) clamp(1rem, 4.5vw, 1.6rem);
+  border: 1px solid rgba(143, 203, 166, 0.22);
+  border-radius: 1.75rem;
+  background: var(--card);
+  box-shadow: 0 26px 50px -34px rgba(0, 0, 0, 0.9), inset 0 1px 0 rgba(242, 239, 230, 0.05);
+  text-align: center;
+  animation: riseIn 0.4s var(--ease-out) both;
+}
+
+.auth__card h1 {
+  font-size: clamp(1.6rem, 7vw, 2.2rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+.auth__lead {
+  max-width: 24rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+.auth__tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.35rem;
+  width: 100%;
+  margin-top: 0.3rem;
+  padding: 0.3rem;
+  border-radius: 1rem;
+  background: var(--card-deep);
+}
+
+.auth__tab {
+  min-height: 2.6rem;
+  border: 0;
+  border-radius: 0.8rem;
+  background: transparent;
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.auth__tab.is-active {
+  background: rgba(88, 204, 2, 0.18);
+  color: var(--text);
+  box-shadow: inset 0 0 0 1px rgba(88, 204, 2, 0.35);
+}
+
+.auth__form {
+  display: grid;
+  gap: 0.5rem;
+  width: 100%;
+  text-align: left;
+}
+
+.field__label {
+  color: var(--text);
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.auth__note {
+  color: var(--muted);
+  font-size: 0.78rem;
+  line-height: 1.4;
+}
+
 /* ---------- Lesson screen ---------- */
 
 .lesson {
@@ -682,8 +880,8 @@ button {
   justify-self: start;
   padding: 0.2rem 0.55rem;
   border-radius: 999px;
-  background: rgba(231, 178, 122, 0.14);
-  color: var(--warn);
+  background: rgba(232, 181, 106, 0.14);
+  color: var(--amber);
   font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.4;
@@ -700,6 +898,28 @@ button {
 .qcard__sentence--prompt {
   font-size: clamp(1.05rem, 4.2vw, 1.24rem);
   line-height: 1.45;
+}
+
+.qcard__wrong {
+  padding: 0.65rem 0.8rem;
+  border-left: 3px solid var(--amber);
+  border-radius: 0.8rem;
+  background: rgba(232, 181, 106, 0.1);
+  color: var(--amber-soft);
+  font-size: clamp(1.05rem, 4.4vw, 1.3rem);
+  font-weight: 700;
+  line-height: 1.45;
+  text-wrap: pretty;
+}
+
+.qcard__wrong small {
+  display: block;
+  margin-bottom: 0.15rem;
+  color: var(--amber);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
 
 .qcard__hint {
@@ -765,6 +985,10 @@ button {
   animation: shake 0.4s ease;
 }
 
+.answer__input.is-correct {
+  border-color: var(--green);
+}
+
 .answer__msg {
   min-height: 1.25em;
   color: var(--warn);
@@ -779,7 +1003,110 @@ button {
   margin-top: 0.15rem;
 }
 
-/* ---------- Mini game ---------- */
+/* ---------- Word bank (kelime dizme) ---------- */
+
+.bank,
+.answer-line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.45rem;
+  min-height: 3.3rem;
+  padding: 0.6rem;
+  border-radius: 1rem;
+}
+
+.bank {
+  border: 2px dashed rgba(143, 203, 166, 0.26);
+  background: rgba(11, 42, 32, 0.4);
+}
+
+.answer-line {
+  border: 2px solid rgba(143, 203, 166, 0.3);
+  border-bottom-width: 4px;
+  background: rgba(11, 42, 32, 0.7);
+  align-content: flex-start;
+}
+
+.answer-line__empty {
+  align-self: center;
+  color: rgba(185, 211, 196, 0.55);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.word-tile {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.7rem;
+  padding: 0.3rem 0.7rem;
+  border: 2px solid rgba(143, 203, 166, 0.24);
+  border-bottom-width: 4px;
+  border-radius: 0.7rem;
+  background: var(--card-deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.08s ease;
+}
+
+.word-tile:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.word-tile:active:not(:disabled) {
+  transform: translateY(2px);
+}
+
+.word-tile.is-punct {
+  border-style: dashed;
+  color: var(--accent);
+}
+
+/* ---------- Tap the error (hatayı bul) ---------- */
+
+.pick-sentence {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.4rem;
+}
+
+.pick-word {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.8rem;
+  padding: 0.3rem 0.55rem;
+  border: 2px solid rgba(143, 203, 166, 0.2);
+  border-bottom-width: 4px;
+  border-radius: 0.65rem;
+  background: rgba(11, 42, 32, 0.6);
+  color: var(--text);
+  font: inherit;
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.pick-word:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.pick-word.is-picked,
+.pick-word.is-picked:disabled {
+  border-color: var(--amber);
+  background: rgba(232, 181, 106, 0.16);
+  color: var(--amber-soft);
+}
+
+.pick-word:disabled {
+  cursor: default;
+}
+
+/* ---------- Mini game / options ---------- */
 
 .mini__options {
   display: grid;
@@ -829,11 +1156,15 @@ button {
 
 .mini-option.is-wrong,
 .mini-option.is-wrong:disabled {
-  border-color: #E8695B;
-  background: rgba(232, 105, 91, 0.12);
-  color: #FFB4AC;
+  border-color: var(--amber);
+  background: rgba(232, 181, 106, 0.14);
+  color: var(--amber-soft);
   text-decoration: line-through;
-  opacity: 0.85;
+  opacity: 0.9;
+}
+
+.mini-option.is-wrong::before {
+  content: "✕ ";
 }
 
 .mini-option.is-muted {
@@ -842,6 +1173,41 @@ button {
 
 .mini-option:disabled {
   cursor: default;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+}
+
+.choice-btn {
+  min-height: 3.6rem;
+  padding: 0.7rem 0.9rem;
+  border: 2px solid rgba(143, 203, 166, 0.28);
+  border-radius: 1rem;
+  background: var(--card-deep);
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.08s ease;
+}
+
+.choice-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.choice-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+.choice-btn:disabled {
+  cursor: default;
+  opacity: 0.55;
 }
 
 .mini-words {
@@ -874,23 +1240,29 @@ button {
 
 .mini-word.is-hit,
 .mini-word.is-hit:disabled {
-  border-color: var(--warn);
-  background: rgba(231, 178, 122, 0.16);
-  color: var(--warn);
+  border-color: var(--green);
+  background: rgba(88, 204, 2, 0.16);
+  color: #A7E86B;
   opacity: 1;
 }
 
 .mini-word.is-hit::after {
-  content: " ✕";
+  content: " ✓";
   font-size: 0.82em;
 }
 
 .mini-word.is-wrong,
 .mini-word.is-wrong:disabled {
-  border-color: #E8695B;
-  color: #FFB4AC;
+  border-color: var(--amber);
+  background: rgba(232, 181, 106, 0.14);
+  color: var(--amber-soft);
   text-decoration: line-through;
-  opacity: 0.8;
+  opacity: 0.9;
+}
+
+.mini-word.is-wrong::after {
+  content: " ✕";
+  font-size: 0.82em;
 }
 
 .mini-word.is-muted {
@@ -922,6 +1294,11 @@ button {
   vertical-align: baseline;
 }
 
+.mini-blank--inline {
+  width: 4.2rem;
+  min-width: 0;
+}
+
 .mini__feedback {
   display: none;
   padding: 0.7rem 0.85rem;
@@ -942,8 +1319,8 @@ button {
 }
 
 .mini__feedback.is-no {
-  border-left: 3px solid #E8695B;
-  color: #FFB4AC;
+  border-left: 3px solid var(--amber);
+  color: var(--amber-soft);
 }
 
 .mini__feedback strong {
@@ -958,7 +1335,7 @@ button {
   inset: auto 0 0 0;
   z-index: 80;
   background: var(--no-bg);
-  border-top: 3px solid #E8695B;
+  border-top: 3px solid var(--amber);
   animation: sheetUp 0.22s ease-out both;
 }
 
@@ -1013,7 +1390,7 @@ button {
 }
 
 .sheet__lose {
-  color: #FFB4AC;
+  color: var(--amber-soft);
   font-size: 0.8rem;
   font-weight: 700;
 }
@@ -1051,6 +1428,12 @@ button {
   text-transform: uppercase;
   font-size: 0.9rem;
   letter-spacing: 0.04em;
+}
+
+.sheet--no .btn--sheet {
+  background: var(--amber);
+  color: var(--amber-ink);
+  --btn-shadow: var(--amber-deep);
 }
 
 .sheet .btn--sheet:hover {

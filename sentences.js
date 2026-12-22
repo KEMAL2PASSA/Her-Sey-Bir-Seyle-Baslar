@@ -117,9 +117,9 @@ window.SENTENCES = [
  },
  {
   "id": 20,
-  "wrong": "Oysaki bunu sana baştan söylemiştim.",
-  "correct": "Oysa ki bunu sana baştan söylemiştim.",
-  "rule": "\"oysa ki\" ayrı yazılır."
+  "wrong": "Madem ki bunu biliyordun, neden baştan söylemedin?",
+  "correct": "Mademki bunu biliyordun, neden baştan söylemedin?",
+  "rule": "\"mademki\" birleşik yazılır."
  },
  {
   "id": 21,
@@ -388,7 +388,7 @@ window.SENTENCES = [
  {
   "id": 65,
   "wrong": "Eve gittimi hemen uyudu.",
-  "correct": "Eve gitti mi hemen uyudu?",
+  "correct": "Eve gitti mi hemen uyudu.",
   "rule": "\"mi\" soru eki ayrı yazılır."
  },
  {
